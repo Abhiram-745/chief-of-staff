@@ -724,3 +724,73 @@ summary {
   gap: 12px;
   margin: 16px 0;
 }
+.account {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  background:
+    linear-gradient(#f1f7ff96, #f1f7ff22),
+    url(/sky-hero-valley.webp) center/cover;
+  padding: 24px;
+}
+.account section {
+  background: white;
+  width: min(100%, 430px);
+  padding: 30px;
+  border-radius: 22px;
+  box-shadow: 0 14px 60px #16387a22;
+  overflow-wrap: anywhere;
+}
+.account .brand {
+  height: auto;
+  padding: 0;
+  margin-bottom: 32px;
+}
+.account h1 {
+  font-size: 28px;
+}
+.account .blue {
+  width: 100%;
+  margin: 14px 0;
+}
+.account .tabs {
+  margin-top: 18px;
+}
+.initials {
+  background: #e6efff;
+  color: #2053ba;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 12px;
+  flex: none;
+}
+.identity div,
+.team button,
+.account button {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.connection {
+  padding: 15px 18px;
+  border-radius: 13px;
+  background: #f3f6ff;
+  overflow-wrap: anywhere;
+}
+.connection p {
+  margin-bottom: 0;
+}
+dialog .lesson {
+  margin: 12px 0;
+  padding: 12px 18px;
+}
+dialog .lesson p {
+  margin: 4px 0;
+}
+dialog .actions {
+  margin: 12px 0;
+}

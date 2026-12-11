@@ -22,7 +22,7 @@
     "slash_commands": [
       {
         "command": "/chief",
-        "url": "https://PROJECT_REF.supabase.co/functions/v1/slack",
+        "url": "https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack",
         "description": "Prepare a private 1:1 brief",
         "usage_hint": "[short update]",
         "should_escape": false
@@ -34,12 +34,12 @@
   },
   "settings": {
     "event_subscriptions": {
-      "request_url": "https://PROJECT_REF.supabase.co/functions/v1/slack",
+      "request_url": "https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack",
       "bot_events": ["message.im"]
     },
     "interactivity": {
       "is_enabled": true,
-      "request_url": "https://PROJECT_REF.supabase.co/functions/v1/slack"
+      "request_url": "https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack"
     },
     "org_deploy_enabled": false,
     "socket_mode_enabled": false

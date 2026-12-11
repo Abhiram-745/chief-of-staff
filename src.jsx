@@ -1,3 +1,4 @@
+import { Account, client, Invite, SlackInbox } from "./Account.jsx";
 import { suggestOpening } from "./supabase/functions/slack/coaching.js";
 const slackApp = import.meta.env.VITE_SLACK_APP_ID;
 const slackTeam = import.meta.env.VITE_SLACK_TEAM_ID;
@@ -124,7 +125,7 @@ const initial = {
 const key = "chief-demo-v1";
 const pages = ["Today", "People", "1:1s", "Follow-ups", "Playbook"];
 const icons = ["home", "company", "chat", "flag", "library"];
-function avatar(id, size = 32) {
+function demoAvatar(id, size = 32) {
   return (
     <img
       className="portrait"
@@ -148,7 +149,7 @@ function Slack() {
     </span>
   );
 }
-function Modal({ title, close, children }) {
+function Modal({ title, close, children, saving }) {
   const ref = useRef();
   useEffect(() => {
     const el = ref.current;
@@ -164,7 +165,7 @@ function Modal({ title, close, children }) {
       }}
       aria-label={title}
     >
-      <section>
+      <section inert={saving ? "" : undefined}>
         <div className="line">
           <h2>{title}</h2>
           <button aria-label="Close" onClick={close}>
@@ -176,9 +177,25 @@ function Modal({ title, close, children }) {
     </dialog>
   );
 }
-function App() {
-  const [data, setData] = useState(
-    () => JSON.parse(localStorage.getItem(key)) || initial,
+function App({ space, switchSpace, reload, exitDemo }) {
+  const manager = space?.display_name || "Alex Morgan";
+  const [sync, setSync] = useState("idle");
+  const revision = useRef(space?.revision);
+  function avatar(id, size = 32) {
+    if (!space) return demoAvatar(id, size);
+    const name = id === null ? manager : people[id].name;
+    return (
+      <span className="initials" style={{ width: size, height: size }}>
+        {name
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((n) => n[0])
+          .join("")}
+      </span>
+    );
+  }
+  const [data, setData] = useState(() =>
+    space ? space.dashboard : JSON.parse(localStorage.getItem(key)) || initial,
   );
   const [page, setPage] = useState("Today");
   const [panel, setPanel] = useState(null);
@@ -208,9 +225,25 @@ function App() {
     toggle(false);
     window.scrollTo(0, 0);
   }
+  async function persist(state) {
+    setSync("saving");
+    try {
+      const { data: version, error } = await client.rpc("save_dashboard", {
+        target: space.company_id,
+        expected: revision.current,
+        payload: state,
+      });
+      if (error) throw error;
+      revision.current = version;
+      setSync("idle");
+    } catch {
+      setSync("failed");
+    }
+  }
   function save(change) {
     const state = { ...data, ...change };
     setData(state);
+    if (space) return persist(state);
     try {
       localStorage.setItem(key, JSON.stringify(state));
       warn("");
@@ -332,8 +365,8 @@ function App() {
             {avatar(p.id, 38)}
             <span>
               <b>{p.name}</b>
-              <em>{time(p.posted)}</em>
-              <small>{p.update || "Update removed"}</small>
+              {p.posted && <em>{time(p.posted)}</em>}
+              <small>{p.update || "Add an update"}</small>
             </span>
             {slack ? "Prepare a conversation" : null}
             <ChevronRight />
@@ -345,7 +378,15 @@ function App() {
   function newMeeting(id = 0) {
     show("new", id);
   }
-  const pageButton = (
+  const addPerson = (
+    <button className="outline" onClick={() => show("add")}>
+      <Plus />
+      Add person
+    </button>
+  );
+  const pageButton = !people.length ? (
+    addPerson
+  ) : (
     <button className="outline" onClick={() => newMeeting()}>
       <Plus />
       New 1:1
@@ -376,8 +417,26 @@ function App() {
       <p>Choose an owner and a date together. Check back at the next 1:1.</p>
     </>
   );
+  if (sync === "failed")
+    return (
+      <article>
+        <h2>Changes couldn’t be saved</h2>
+        <p>
+          Check your connection and retry. If another tab changed this
+          workspace, reload to discard the unsaved changes.
+        </p>
+        <button className="blue" onClick={() => persist(data)}>
+          Retry
+        </button>
+        <button onClick={reload}>Discard and reload</button>
+      </article>
+    );
   return (
-    <div className={"app " + (hidden ? "toggle" : "")}>
+    <div
+      inert={sync === "saving" ? "" : undefined}
+      aria-busy={sync === "saving"}
+      className={"app " + (hidden ? "toggle" : "")}
+    >
       <aside>
         <div className="brand">
           <span className="mark">
@@ -402,18 +461,34 @@ function App() {
         </nav>
         <div className="team">
           <h4>My team</h4>
+          {space && addPerson}
           {people.map(personButton)}
         </div>
         <div className="bottom">
-          <button onClick={() => show("help")}>
-            <CircleHelp />
-            Help & demo
-          </button>
+          {space ? (
+            <>
+              <button onClick={switchSpace}>Switch workspace</button>
+              {space.companies.owner_id === space.manager_id && (
+                <button onClick={() => show("invite")}>Invite manager</button>
+              )}
+              <button onClick={() => client.auth.signOut({ scope: "local" })}>
+                Sign out
+              </button>
+            </>
+          ) : (
+            <>
+              <button onClick={() => show("help")}>
+                <CircleHelp />
+                Help & demo
+              </button>
+              {exitDemo && <button onClick={exitDemo}>Back to sign in</button>}
+            </>
+          )}
           <div className="identity">
-            {avatar(5, 34)}
+            {avatar(space ? null : 5, 34)}
             <div>
-              <b>Alex Morgan</b>
-              <small>Product Lead</small>
+              <b>{manager}</b>
+              <small>{space?.companies.name || "Product Lead"}</small>
             </div>
           </div>
         </div>
@@ -435,16 +510,13 @@ function App() {
           </button>
           <span className="divider" />
           {page}
+          {sync === "saving" && <small role="status">Saving…</small>}
           <button
             className="sandbox outline"
-            onClick={() =>
-              slackUrl
-                ? window.open(slackUrl, "_blank", "noopener,noreferrer")
-                : show("slack")
-            }
+            onClick={() => show(space ? "connect" : "slack")}
           >
             <Slack />
-            {slackUrl ? "Open in Slack" : "Slack sandbox"}
+            {space ? "Slack inbox" : "Slack sandbox"}
           </button>
         </header>
         <article>
@@ -467,7 +539,7 @@ function App() {
                       : today.getHours() < 18
                         ? "afternoon"
                         : "evening"}
-                    , Alex
+                    , {manager.split(" ")[0]}
                   </h1>
                 </div>
                 {pageButton}
@@ -497,7 +569,9 @@ function App() {
                 </section>
               ) : (
                 <p className="empty">
-                  Your 1:1s are complete. Schedule another when you’re ready.
+                  {people.length
+                    ? "Schedule a 1:1 when you’re ready."
+                    : "Add your first direct report to prepare a conversation."}
                 </p>
               )}
               <div className="line heading">
@@ -516,18 +590,24 @@ function App() {
               {taskList(openTasks.slice(0, 3))}
               <div className="line heading">
                 <h2>Team updates</h2>
-                <button onClick={() => show("slack")}>
-                  <Slack />
-                  Open sandbox <ChevronRight />
-                </button>
+                {!space && (
+                  <button onClick={() => show("slack")}>
+                    <Slack />
+                    Open sandbox <ChevronRight />
+                  </button>
+                )}
               </div>
-              {updates()}
+              {people.length ? (
+                updates()
+              ) : (
+                <p>Team updates will appear here.</p>
+              )}
             </>
           ) : (
             <>
               <div className="line intro">
                 <h1>{page}</h1>
-                {page === "Follow-ups" ? (
+                {page === "Follow-ups" && people.length ? (
                   <button className="outline" onClick={() => show("task", 0)}>
                     <Plus />
                     Add follow-up
@@ -613,7 +693,10 @@ function App() {
                   {art("coffee")}
                   <h2>Talking through a blocker</h2>
                   {practice}
-                  <button className="blue" onClick={() => show("slack")}>
+                  <button
+                    className="blue"
+                    onClick={() => (space ? go("People") : show("slack"))}
+                  >
                     Practise with an update <ArrowRight />
                   </button>
                 </section>
@@ -625,8 +708,12 @@ function App() {
       {panel && (
         <Modal
           key={panel.type}
+          saving={sync === "saving"}
           title={
             {
+              add: "Add a direct report",
+              invite: "Invite a manager",
+              connect: "Slack inbox",
               profile: "Team member",
               brief: meeting?.finished ? "Conversation recap" : "1:1 brief",
               task: task ? "Edit follow-up" : "New follow-up",
@@ -641,6 +728,48 @@ function App() {
           }
           close={close}
         >
+          {panel.type === "add" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const fields = Object.fromEntries(new FormData(e.target));
+                const person = {
+                  id: people.length,
+                  name: fields.name.trim(),
+                  role: fields.role.trim(),
+                  goal: fields.goal.trim(),
+                  update: "",
+                };
+                save({ people: [...people, person] });
+                setSearch("");
+                show("profile", person.id);
+              }}
+            >
+              <label>
+                Name
+                <input name="name" maxLength={100} required pattern=".*\S.*" />
+              </label>
+              <label>
+                Role
+                <input name="role" maxLength={100} required pattern=".*\S.*" />
+              </label>
+              <label>
+                Agreed goal
+                <textarea name="goal" />
+              </label>
+              <button className="blue">Add person</button>
+            </form>
+          )}
+          {panel.type === "invite" && <Invite company={space.company_id} />}
+          {panel.type === "connect" && (
+            <SlackInbox
+              company={space.company_id}
+              companyName={space.companies.name}
+              people={people}
+              slackUrl={slackUrl}
+              open={(person, excerpt) => show("excerpt", person, { excerpt })}
+            />
+          )}
           {panel.type === "help" && (
             <>
               <p>
@@ -751,8 +880,11 @@ function App() {
             >
               {profile}
               <label>
-                Slack sandbox excerpt
-                <textarea name="update" defaultValue={person.update} />
+                {space ? "Manager update" : "Slack sandbox excerpt"}
+                <textarea
+                  name="update"
+                  defaultValue={panel.excerpt ?? person.update}
+                />
               </label>
               <label>
                 Agreed goal
@@ -784,7 +916,7 @@ function App() {
                   <h3>Agreed action</h3>
                   <p>{meeting.agreement}</p>
                   <small>
-                    {meeting.owner === "Me" ? "Alex Morgan" : person.name} ·{" "}
+                    {meeting.owner === "Me" ? manager : person.name} ·{" "}
                     {label(meeting.dateAgreed)}
                   </small>
                   <h3>Conversation opening</h3>
@@ -794,7 +926,7 @@ function App() {
                 </>
               ) : (
                 <>
-                  {panel.slack && (
+                  {!space && panel.slack && (
                     <div className="bot">
                       <Slack />
                       <span>
@@ -804,7 +936,9 @@ function App() {
                     </div>
                   )}
                   <div className="source">
-                    <b>Slack sandbox · Team update</b>
+                    <b>
+                      {space ? "Team update" : "Slack sandbox · Team update"}
+                    </b>
                     <p>{person.update || "No update saved."}</p>
                     <b>Agreed goal</b>
                     <p>{person.goal || "No agreed goal yet."}</p>
@@ -1014,7 +1148,12 @@ function TaskFields({ task, person }) {
   );
 }
 function opening(p) {
-  if (p.update === team[p.id][2] && p.goal === team[p.id][3])
+  if (
+    p.posted &&
+    team[p.id] &&
+    p.update === team[p.id][2] &&
+    p.goal === team[p.id][3]
+  )
     return [
       "How is the missing copy affecting the handoff? What can I do to help you get it in time?",
       "What would be most useful from a second reviewer, and who could help with the rollout?",
@@ -1024,4 +1163,4 @@ function opening(p) {
     ][p.id];
   return suggestOpening(p.update, p.goal);
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(<Account Dashboard={App} />);

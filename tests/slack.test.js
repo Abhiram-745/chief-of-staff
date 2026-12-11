@@ -167,3 +167,88 @@ test("DM replies stay in the originating conversation and ignore duplicates, bot
   assert.equal(calls[0].body.channel, "D1");
   assert.equal(calls[0].method, "chat.postMessage");
 });
+
+test("only explicit DM commands transfer text and link codes never echo", async () => {
+  const commands = [],
+    messages = [],
+    pending = [];
+  const handle = slackHandler(config, {
+    async claim() {
+      return true;
+    },
+    async command(...args) {
+      commands.push(args);
+      return true;
+    },
+    async call(method, body) {
+      messages.push(body);
+    },
+    background(job) {
+      pending.push(job);
+    },
+  });
+  for (const text of [
+    "ordinary update",
+    "link 00000000-0000-4000-8000-000000000001",
+    "save: one note",
+  ]) {
+    await handle(signed({ ...dm, event: { ...dm.event, text } }));
+  }
+  await Promise.all(pending);
+  assert.deepEqual(commands, [
+    ["Ev1", "U1", "link", "00000000-0000-4000-8000-000000000001"],
+    ["Ev1", "U1", "save", "one note"],
+  ]);
+  assert.equal(messages.length, 3);
+  assert.doesNotMatch(
+    JSON.stringify(messages),
+    /00000000-0000-4000-8000-000000000001/,
+  );
+});
+
+test("ordinary DMs and invalid saves never send message content to storage", async () => {
+  const receipts = [];
+  const handle = slackHandler(config, {
+    async claim(...args) {
+      receipts.push(args);
+      return true;
+    },
+    async call() {},
+    background() {},
+  });
+  for (const text of [
+    "Please save: stay private",
+    "save:",
+    "save: " + "x".repeat(1201),
+    "ordinary note",
+  ]) {
+    const result = await handle(
+      signed({ ...dm, event: { ...dm.event, text } }),
+    );
+    assert.equal(result.status, 200);
+  }
+  assert.deepEqual(receipts, Array(4).fill(["Ev1"]));
+});
+
+test("retry a failed save and suppress a duplicate acknowledgement", async () => {
+  const replies = [];
+  let attempts = 0;
+  const handle = slackHandler(config, {
+    async command() {
+      attempts++;
+      if (attempts === 1) throw Error("unavailable");
+      return attempts === 2 ? true : null;
+    },
+    async call(_, body) {
+      replies.push(body);
+    },
+    background() {},
+  });
+  for (const status of [503, 200, 200]) {
+    const result = await handle(
+      signed({ ...dm, event: { ...dm.event, text: "save: one note" } }),
+    );
+    assert.equal(result.status, status);
+  }
+  assert.equal(replies.length, 1);
+});

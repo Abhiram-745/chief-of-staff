@@ -152,32 +152,32 @@ export function slackHandler(config, services) {
         return ack();
       const update = event.text?.trim();
       if (!update) return ack();
-      const help = /^(hi|hello|help)$/i.test(update);
-      const blocks = help
-        ? [
-            section(
-              "DM me a short fictional update for a private 1:1 brief, or use /chief to add a goal. I won’t post to your team.",
-            ),
-          ]
-        : briefBlocks(update.slice(0, 1200), "");
+      let reply;
       try {
-        if (await services.claim(payload.event_id)) {
-          services.background(
-            services
-              .call("chat.postMessage", {
-                channel: event.channel,
-                text: "Chief of Staff · Private coaching",
-                blocks,
-                unfurl_links: false,
-                unfurl_media: false,
-              })
-              .catch(() => console.error("Slack DM delivery failed")),
-          );
-        }
-        return ack();
+        reply = await directReply(
+          services,
+          payload.event_id,
+          event.user,
+          update,
+        );
       } catch {
+        // A failed transaction can be retried safely by Slack.
         return new Response("Receipt unavailable", { status: 503 });
       }
+      if (reply) {
+        services.background(
+          services
+            .call("chat.postMessage", {
+              channel: event.channel,
+              text: "Chief of Staff · Private coaching",
+              blocks: reply,
+              unfurl_links: false,
+              unfurl_media: false,
+            })
+            .catch(() => console.error("Slack DM delivery failed")),
+        );
+      }
+      return ack();
     }
     if (!config.managers.includes(payload.user_id || payload.user?.id))
       return denied();
@@ -211,4 +211,46 @@ export function slackHandler(config, services) {
       return new Response("Could not open brief", { status: 502 });
     }
   };
+}
+
+async function directReply(services, receipt, sender, update) {
+  const link = /^link\s+([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.exec(
+    update,
+  );
+  const save = /^save:/i.test(update);
+  const excerpt = save ? update.slice(5).trim() : "";
+  if (link || (save && excerpt && excerpt.length <= 1200)) {
+    const result = await services.command(
+      receipt,
+      sender,
+      link ? "link" : "save",
+      link ? link[1] : excerpt,
+    );
+    if (result === null) return null;
+    if (link)
+      return [
+        section(
+          result
+            ? "Linked. DM “save: UPDATE” to add an item to your private dashboard inbox."
+            : "Link failed. Check your code or disconnect an existing link first.",
+        ),
+      ];
+    return [
+      section(
+        result
+          ? "Saved to your private Slack inbox in Chief of Staff. Refresh the inbox to review it."
+          : "Generate a code in Slack inbox and link this account before saving.",
+      ),
+    ];
+  }
+  // Only an opaque receipt reaches the database for ordinary messages.
+  if (!(await services.claim(receipt))) return null;
+  if (save) return [section("Send 1–1,200 characters after “save:”.")];
+  if (/^(hi|hello|help)$/i.test(update) || /^link(?:\s|$)/i.test(update))
+    return [
+      section(
+        "DM an update for a private brief. To sync, generate a code in your dashboard and DM “link CODE”. Use only your own code. Then DM “save: UPDATE” to add an item to your private inbox.",
+      ),
+    ];
+  return briefBlocks(update.slice(0, 1200), "");
 }

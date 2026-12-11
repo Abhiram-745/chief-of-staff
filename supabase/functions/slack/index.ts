@@ -17,23 +17,22 @@ const handler = slackHandler(
     channels: ids("SLACK_CHANNEL_IDS"),
   },
   {
-    async claim(receipt: string) {
-      const key = env("SUPABASE_SERVICE_ROLE_KEY");
-      const response = await fetch(
-        env("SUPABASE_URL") + "/rest/v1/rpc/claim_slack_event",
-        {
-          method: "POST",
-          headers: {
-            apikey: key,
-            Authorization: "Bearer " + key,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ receipt }),
-          signal: AbortSignal.timeout(1800),
-        },
-      );
-      if (!response.ok) throw new Error("Receipt unavailable");
-      return (await response.json()) === true;
+    claim(receipt: string) {
+      return rpc("claim_slack_event", { receipt });
+    },
+    command(
+      receipt: string,
+      sender: string,
+      operation: string,
+      content: string,
+    ) {
+      return rpc("accept_slack_command", {
+        receipt,
+        workspace: env("SLACK_TEAM_ID"),
+        sender,
+        operation,
+        content,
+      });
     },
     async call(method: string, payload: unknown) {
       const response = await fetch("https://slack.com/api/" + method, {
@@ -54,3 +53,22 @@ const handler = slackHandler(
   },
 );
 Deno.serve(handler);
+
+async function rpc(name: string, args: Record<string, string>) {
+  const key = env("SUPABASE_SERVICE_ROLE_KEY");
+  const response = await fetch(env("SUPABASE_URL") + "/rest/v1/rpc/" + name, {
+    method: "POST",
+    headers: {
+      apikey: key,
+      Authorization: "Bearer " + key,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(args),
+    signal: AbortSignal.timeout(1800),
+  });
+  if (!response.ok) throw new Error("Receipt unavailable");
+  const result = await response.json();
+  if (result !== null && typeof result !== "boolean")
+    throw new Error("Unexpected receipt result");
+  return result;
+}
