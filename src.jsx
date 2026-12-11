@@ -1,0 +1,1027 @@
+import { suggestOpening } from "./supabase/functions/slack/coaching.js";
+const slackApp = import.meta.env.VITE_SLACK_APP_ID;
+const slackTeam = import.meta.env.VITE_SLACK_TEAM_ID;
+const slackUrl =
+  slackApp &&
+  slackTeam &&
+  "https://slack.com/app_redirect?app=" +
+    encodeURIComponent(slackApp) +
+    "&team=" +
+    encodeURIComponent(slackTeam);
+import React, { useState, useEffect, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  PanelLeft,
+  Plus,
+  X,
+  ChevronRight,
+  ArrowRight,
+  CalendarDays,
+  Check,
+  Sparkles,
+  Clock3,
+  Pencil,
+  RotateCcw,
+  Trash2,
+  CircleHelp,
+} from "lucide-react";
+import "@fontsource-variable/geist/index.css";
+import "./style.css";
+
+const today = new Date();
+function day(offset = 0) {
+  const date = new Date(today);
+  date.setDate(date.getDate() + offset);
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+function label(date) {
+  if (date === day()) return "Today";
+  if (date === day(1)) return "Tomorrow";
+  return new Date(date + "T12:00").toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: date.slice(0, 4) === day().slice(0, 4) ? undefined : "numeric",
+  });
+}
+function time(value) {
+  return new Date(day() + "T" + value).toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+const team = [
+  [
+    "Maya Chen",
+    "Product Designer",
+    "I’ve finished the onboarding screens. Still waiting on copy for the final step.",
+    "Hand off the onboarding flow by Thursday.",
+    "09:12",
+  ],
+  [
+    "Daniel Reed",
+    "Engineering Lead",
+    "The API migration is on track. I could use a second reviewer for the rollout plan.",
+    "Complete the API migration this sprint.",
+    "09:05",
+  ],
+  [
+    "Sofia Park",
+    "Product Manager",
+    "Customer interviews are wrapped. I’ll share the top three themes this afternoon.",
+    "Share research findings with the product team.",
+    "08:54",
+  ],
+  [
+    "James Wilson",
+    "Growth Lead",
+    "The first experiment is live. We need to settle on a success metric.",
+    "Agree on a metric for the acquisition test.",
+    "08:42",
+  ],
+  [
+    "Amara Davis",
+    "Customer Success",
+    "The pilot team wants another training session before they expand.",
+    "Prepare a rollout plan for the pilot team.",
+    "08:20",
+  ],
+];
+const initial = {
+  people: team.map(([name, role, update, goal, posted], id) => ({
+    name,
+    role,
+    update,
+    goal,
+    posted,
+    id,
+  })),
+  meetings: [
+    {
+      id: "first",
+      person: 0,
+      date: day(today.getHours() >= 10 ? 1 : 0),
+      start: "10:30",
+      minutes: 30,
+    },
+    { id: "second", person: 1, date: day(1), start: "14:00", minutes: 30 },
+  ],
+  tasks: [
+    ["Review the API rollout plan", 1, 0],
+    ["Share feedback on the research brief", 2, 0],
+    ["Confirm the pilot training date", 4, 1],
+  ].map(([text, person, offset], id) => ({
+    text,
+    person,
+    date: day(offset),
+    id,
+    owner: "Me",
+  })),
+};
+const key = "chief-demo-v1";
+const pages = ["Today", "People", "1:1s", "Follow-ups", "Playbook"];
+const icons = ["home", "company", "chat", "flag", "library"];
+function avatar(id, size = 32) {
+  return (
+    <img
+      className="portrait"
+      width={size}
+      height={size}
+      alt=""
+      src={"/" + id + ".jpg"}
+    />
+  );
+}
+function art(name) {
+  return <img className="icon" alt="" src={"/" + name + "-v1.webp"} />;
+}
+function Slack() {
+  return (
+    <span className="slack" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+function Modal({ title, close, children }) {
+  const ref = useRef();
+  useEffect(() => {
+    const el = ref.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+      aria-label={title}
+    >
+      <section>
+        <div className="line">
+          <h2>{title}</h2>
+          <button aria-label="Close" onClick={close}>
+            <X />
+          </button>
+        </div>
+        {children}
+      </section>
+    </dialog>
+  );
+}
+function App() {
+  const [data, setData] = useState(
+    () => JSON.parse(localStorage.getItem(key)) || initial,
+  );
+  const [page, setPage] = useState("Today");
+  const [panel, setPanel] = useState(null);
+  const [hidden, toggle] = useState(false);
+  const [filter, setFilter] = useState("Open");
+  const [search, setSearch] = useState("");
+  const [warning, warn] = useState("");
+  const { people, tasks, meetings } = data;
+  const openTasks = tasks
+    .filter((t) => !t.done)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const upcoming = meetings
+    .filter((m) => !m.finished)
+    .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+  const next = upcoming.find(
+    (m) =>
+      new Date(m.date + "T" + m.start).getTime() + m.minutes * 60000 >
+      Date.now(),
+  );
+  const person = people[panel?.person];
+  const meeting = meetings.find((m) => m.id === panel?.meeting);
+  const task = tasks.find((t) => t.id === panel?.task);
+  const close = () => setPanel(null);
+  function go(where) {
+    setPage(where);
+    close();
+    toggle(false);
+    window.scrollTo(0, 0);
+  }
+  function save(change) {
+    const state = { ...data, ...change };
+    setData(state);
+    try {
+      localStorage.setItem(key, JSON.stringify(state));
+      warn("");
+    } catch {
+      warn("Browser storage is full. Changes will only last for this session.");
+    }
+  }
+  function show(type, id, extra = {}) {
+    setPanel({ type, person: id, ...extra });
+  }
+  function prepare(m, slack = false) {
+    show("brief", m.person, { meeting: m.id, slack });
+  }
+  function personButton(p) {
+    return (
+      <button key={p.id} onClick={() => show("profile", p.id)}>
+        {avatar(p.id, 24)}
+        {p.name}
+      </button>
+    );
+  }
+  function finish(e) {
+    e.preventDefault();
+    const form = Object.fromEntries(new FormData(e.target));
+    const updated = {
+      ...meeting,
+      finished: true,
+      brief: panel.brief,
+      notes: form.notes,
+      agreement: form.text,
+      owner: form.owner,
+      dateAgreed: form.date,
+    };
+    const follow = {
+      id: crypto.randomUUID(),
+      person: person.id,
+      text: form.text,
+      date: form.date,
+      owner: form.owner,
+    };
+    save({
+      meetings: meetings.map((m) => (m === meeting ? updated : m)),
+      tasks: [follow, ...tasks],
+    });
+    setFilter("Open");
+    go("Follow-ups");
+  }
+  function taskList(items) {
+    if (!items.length) return <p className="empty">No follow-ups here.</p>;
+    return (
+      <div className="list">
+        {items.map((t) => (
+          <div className="task" key={t.id}>
+            <button
+              role="checkbox"
+              aria-checked={!!t.done}
+              aria-label={"Complete " + t.text}
+              className="box"
+              onClick={() =>
+                save({
+                  tasks: tasks.map((v) =>
+                    v === t ? { ...t, done: !t.done } : v,
+                  ),
+                })
+              }
+            >
+              {t.done && <Check />}
+            </button>
+            <button
+              className="taskBody"
+              onClick={() => show("task", t.person, { task: t.id })}
+            >
+              <span className={t.done ? "strike" : ""}>
+                {t.text}
+                {t.owner === "Report" && (
+                  <small>Owner · {people[t.person].name}</small>
+                )}
+              </span>
+              <span className="who">
+                {avatar(t.person, 23)}
+                {people[t.person].name.split(" ")[0]}
+              </span>
+              <span
+                className={"due " + (t.date <= day() && !t.done ? "soon" : "")}
+              >
+                {label(t.date)}
+              </span>
+              <ChevronRight />
+            </button>
+          </div>
+        ))}
+      </div>
+    );
+  }
+  function meetingRow(m) {
+    return (
+      <button key={m.id} className="row" onClick={() => prepare(m)}>
+        {avatar(m.person, 38)}
+        <span>
+          <b>{people[m.person].name}</b>
+          <small>
+            {label(m.date)} · {time(m.start)} · {m.minutes} min
+          </small>
+        </span>
+        {m.finished ? "Recap" : m.brief ? "Open brief" : "Prepare"}
+        <ChevronRight />
+      </button>
+    );
+  }
+  function updates(slack = false) {
+    return (
+      <div className="list">
+        {people.map((p) => (
+          <button
+            className="row update"
+            onClick={() => show("excerpt", p.id)}
+            key={p.id}
+          >
+            {avatar(p.id, 38)}
+            <span>
+              <b>{p.name}</b>
+              <em>{time(p.posted)}</em>
+              <small>{p.update || "Update removed"}</small>
+            </span>
+            {slack ? "Prepare a conversation" : null}
+            <ChevronRight />
+          </button>
+        ))}
+      </div>
+    );
+  }
+  function newMeeting(id = 0) {
+    show("new", id);
+  }
+  const pageButton = (
+    <button className="outline" onClick={() => newMeeting()}>
+      <Plus />
+      New 1:1
+    </button>
+  );
+  const profile = person && (
+    <div className="identity">
+      {avatar(person.id, 42)}
+      <div>
+        <b>{person.name}</b>
+        <small>{person.role}</small>
+      </div>
+    </div>
+  );
+  const practice = (
+    <>
+      <h3>Start with the facts</h3>
+      <p>
+        Describe the specific update or commitment. Check what you might be
+        missing before drawing a conclusion.
+      </p>
+      <h3>Ask about support</h3>
+      <p>
+        “What’s getting in the way? What could I take off your plate?” Give them
+        room to answer.
+      </p>
+      <h3>Agree on one action</h3>
+      <p>Choose an owner and a date together. Check back at the next 1:1.</p>
+    </>
+  );
+  return (
+    <div className={"app " + (hidden ? "toggle" : "")}>
+      <aside>
+        <div className="brand">
+          <span className="mark">
+            <i />
+            <i />
+            <i />
+          </span>
+          Chief of Staff
+        </div>
+        <nav>
+          {pages.map((name, i) => (
+            <button
+              key={name}
+              className={page === name ? "selected" : ""}
+              onClick={() => go(name)}
+            >
+              {art(icons[i])}
+              {name}
+              {i === 3 && <span className="count">{openTasks.length}</span>}
+            </button>
+          ))}
+        </nav>
+        <div className="team">
+          <h4>My team</h4>
+          {people.map(personButton)}
+        </div>
+        <div className="bottom">
+          <button onClick={() => show("help")}>
+            <CircleHelp />
+            Help & demo
+          </button>
+          <div className="identity">
+            {avatar(5, 34)}
+            <div>
+              <b>Alex Morgan</b>
+              <small>Product Lead</small>
+            </div>
+          </div>
+        </div>
+      </aside>
+      {hidden && (
+        <button
+          className="shade"
+          aria-label="Close navigation"
+          onClick={() => toggle(false)}
+        />
+      )}
+      <main>
+        <header>
+          <button
+            aria-label="Toggle navigation"
+            onClick={() => toggle(!hidden)}
+          >
+            <PanelLeft />
+          </button>
+          <span className="divider" />
+          {page}
+          <button
+            className="sandbox outline"
+            onClick={() =>
+              slackUrl
+                ? window.open(slackUrl, "_blank", "noopener,noreferrer")
+                : show("slack")
+            }
+          >
+            <Slack />
+            {slackUrl ? "Open in Slack" : "Slack sandbox"}
+          </button>
+        </header>
+        <article>
+          {warning && <p role="alert">{warning}</p>}
+          {page === "Today" ? (
+            <>
+              <div className="line intro">
+                <div>
+                  <div className="date">
+                    {today.toLocaleDateString("en-US", {
+                      weekday: "long",
+                      month: "long",
+                      day: "numeric",
+                    })}
+                  </div>
+                  <h1>
+                    Good{" "}
+                    {today.getHours() < 12
+                      ? "morning"
+                      : today.getHours() < 18
+                        ? "afternoon"
+                        : "evening"}
+                    , Alex
+                  </h1>
+                </div>
+                {pageButton}
+              </div>
+              {next ? (
+                <section className="hero">
+                  <div className="kicker">
+                    <span />
+                    Next 1:1
+                  </div>
+                  <h2>
+                    {avatar(next.person, 40)}
+                    {people[next.person].name}
+                  </h2>
+                  <div className="meta">
+                    <CalendarDays />
+                    {label(next.date)}, {time(next.start)}
+                    <i />
+                    <Clock3 />
+                    {next.minutes} min
+                  </div>
+                  <button className="blue" onClick={() => prepare(next)}>
+                    <Sparkles />
+                    {next.brief ? "Open brief" : "Prepare brief"}
+                    <ArrowRight />
+                  </button>
+                </section>
+              ) : (
+                <p className="empty">
+                  Your 1:1s are complete. Schedule another when you’re ready.
+                </p>
+              )}
+              <div className="line heading">
+                <h2>
+                  Follow-ups <span className="count">{openTasks.length}</span>
+                </h2>
+                <button
+                  onClick={() => {
+                    setFilter("Open");
+                    go("Follow-ups");
+                  }}
+                >
+                  View all <ChevronRight />
+                </button>
+              </div>
+              {taskList(openTasks.slice(0, 3))}
+              <div className="line heading">
+                <h2>Team updates</h2>
+                <button onClick={() => show("slack")}>
+                  <Slack />
+                  Open sandbox <ChevronRight />
+                </button>
+              </div>
+              {updates()}
+            </>
+          ) : (
+            <>
+              <div className="line intro">
+                <h1>{page}</h1>
+                {page === "Follow-ups" ? (
+                  <button className="outline" onClick={() => show("task", 0)}>
+                    <Plus />
+                    Add follow-up
+                  </button>
+                ) : (
+                  pageButton
+                )}
+              </div>
+              {page === "People" && (
+                <>
+                  <input
+                    type="search"
+                    placeholder="Search your team"
+                    aria-label="Search your team"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                  />
+                  <div className="list">
+                    {people
+                      .filter((p) =>
+                        p.name
+                          .toLowerCase()
+                          .includes(search.trim().toLowerCase()),
+                      )
+                      .map((p) => (
+                        <button
+                          key={p.id}
+                          className="row"
+                          onClick={() => show("profile", p.id)}
+                        >
+                          {avatar(p.id, 40)}
+                          <span>
+                            <b>{p.name}</b>
+                            <small>{p.role}</small>
+                          </span>
+                          <ChevronRight />
+                        </button>
+                      ))}
+                    {!people.some((p) =>
+                      p.name
+                        .toLowerCase()
+                        .includes(search.trim().toLowerCase()),
+                    ) && <p>No matches</p>}
+                  </div>
+                </>
+              )}
+              {page === "1:1s" && (
+                <>
+                  <h3>Upcoming</h3>
+                  {upcoming.length ? (
+                    upcoming.map(meetingRow)
+                  ) : (
+                    <p>No upcoming meetings.</p>
+                  )}
+                  <h3>Completed</h3>
+                  {meetings.some((m) => m.finished) ? (
+                    meetings.filter((m) => m.finished).map(meetingRow)
+                  ) : (
+                    <p>Completed conversations will appear here.</p>
+                  )}
+                </>
+              )}
+              {page === "Follow-ups" && (
+                <>
+                  <div className="tabs">
+                    {["Open", "Completed"].map((f) => (
+                      <button
+                        key={f}
+                        className={filter === f ? "selected" : ""}
+                        onClick={() => setFilter(f)}
+                      >
+                        {f}
+                      </button>
+                    ))}
+                  </div>
+                  {taskList(
+                    filter === "Open" ? openTasks : tasks.filter((t) => t.done),
+                  )}
+                </>
+              )}
+              {page === "Playbook" && (
+                <section className="lesson">
+                  {art("coffee")}
+                  <h2>Talking through a blocker</h2>
+                  {practice}
+                  <button className="blue" onClick={() => show("slack")}>
+                    Practise with an update <ArrowRight />
+                  </button>
+                </section>
+              )}
+            </>
+          )}
+        </article>
+      </main>
+      {panel && (
+        <Modal
+          key={panel.type}
+          title={
+            {
+              profile: "Team member",
+              brief: meeting?.finished ? "Conversation recap" : "1:1 brief",
+              task: task ? "Edit follow-up" : "New follow-up",
+              new: "New 1:1",
+              slack: "Slack sandbox",
+              excerpt: "Prepare a conversation",
+              edit: "Correct context",
+              finish: "Agree a follow-up",
+              help: "About this demo",
+              reset: "Reset demo?",
+            }[panel.type]
+          }
+          close={close}
+        >
+          {panel.type === "help" && (
+            <>
+              <p>
+                This phase-one demo uses fictional updates and a sample coaching
+                playbook. Briefs are generated from templates. Try a Slack
+                update, correct the context, then record an agreed action.
+              </p>
+              <p>
+                Changes stay in this browser. Use fictional information only. No
+                messages are sent.
+              </p>
+              <button className="outline" onClick={() => show("reset")}>
+                <RotateCcw />
+                Reset demo
+              </button>
+            </>
+          )}
+          {panel.type === "reset" && (
+            <>
+              <p>
+                Replace all demo changes in this browser with the original
+                examples?
+              </p>
+              <button
+                className="blue"
+                onClick={() => {
+                  save(initial);
+                  setFilter("Open");
+                  setSearch("");
+                  go("Today");
+                }}
+              >
+                Reset demo
+              </button>
+            </>
+          )}
+          {panel.type === "slack" && (
+            <>
+              <p>
+                Fictional Slack updates. Choose one to prepare a private
+                conversation. Nothing is sent.
+              </p>
+              {updates(true)}
+            </>
+          )}
+          {panel.type === "profile" && (
+            <>
+              {profile}
+              <h3>Agreed goal</h3>
+              <p>{person.goal || "No goal saved."}</p>
+              <h3>Latest update</h3>
+              <p>{person.update || "No update saved."}</p>
+              <button
+                className="outline"
+                onClick={() => show("edit", person.id)}
+              >
+                <Pencil />
+                Correct context
+              </button>
+              <h3>Open follow-ups</h3>
+              {taskList(openTasks.filter((t) => t.person === person.id))}
+              <h3>1:1s</h3>
+              {meetings.filter((m) => m.person === person.id).map(meetingRow)}
+              <button className="blue" onClick={() => newMeeting(person.id)}>
+                Schedule 1:1
+              </button>
+            </>
+          )}
+          {["edit", "excerpt"].includes(panel.type) && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const form = Object.fromEntries(new FormData(e.target));
+                const changed = {
+                  ...person,
+                  goal: form.goal.trim(),
+                  update: form.update.trim(),
+                };
+                const target =
+                  meeting || upcoming.find((m) => m.person === person.id);
+                const create = !target && panel.type === "excerpt";
+                const draft = {
+                  person: person.id,
+                  id: crypto.randomUUID(),
+                  date: day(),
+                  start: today.toTimeString().slice(0, 5),
+                  minutes: 30,
+                };
+                const revised = meetings.map((m) =>
+                  m.person === person.id &&
+                  !m.finished &&
+                  (person.goal !== changed.goal ||
+                    person.update !== changed.update)
+                    ? { ...m, brief: null }
+                    : m,
+                );
+                save({
+                  people: people.map((p) => (p === person ? changed : p)),
+                  meetings: create ? [...revised, draft] : revised,
+                });
+                if (panel.type === "excerpt" || meeting)
+                  prepare(
+                    target || draft,
+                    panel.type === "excerpt" || panel.slack,
+                  );
+                else show("profile", person.id);
+              }}
+            >
+              {profile}
+              <label>
+                Slack sandbox excerpt
+                <textarea name="update" defaultValue={person.update} />
+              </label>
+              <label>
+                Agreed goal
+                <textarea name="goal" defaultValue={person.goal} />
+              </label>
+              <p>
+                Changes replace this person’s saved context and refresh upcoming
+                drafts.
+                {panel.type === "excerpt" &&
+                  !upcoming.some((m) => m.person === person.id) &&
+                  " This starts a new 30-minute 1:1 now."}
+              </p>
+              <button className="blue">
+                {panel.type === "edit"
+                  ? "Save corrections"
+                  : "Save & prepare brief"}
+              </button>
+            </form>
+          )}
+          {panel.type === "brief" && meeting && (
+            <>
+              {profile}
+              <p>
+                {label(meeting.date)}, {time(meeting.start)} · {meeting.minutes}{" "}
+                min
+              </p>
+              {meeting.finished ? (
+                <>
+                  <h3>Agreed action</h3>
+                  <p>{meeting.agreement}</p>
+                  <small>
+                    {meeting.owner === "Me" ? "Alex Morgan" : person.name} ·{" "}
+                    {label(meeting.dateAgreed)}
+                  </small>
+                  <h3>Conversation opening</h3>
+                  <p>{meeting.brief}</p>
+                  <h3>Private notes</h3>
+                  <p>{meeting.notes || "No notes recorded."}</p>
+                </>
+              ) : (
+                <>
+                  {panel.slack && (
+                    <div className="bot">
+                      <Slack />
+                      <span>
+                        <b>Chief of Staff · Private reply</b>
+                        <small>Slack sandbox</small>
+                      </span>
+                    </div>
+                  )}
+                  <div className="source">
+                    <b>Slack sandbox · Team update</b>
+                    <p>{person.update || "No update saved."}</p>
+                    <b>Agreed goal</b>
+                    <p>{person.goal || "No agreed goal yet."}</p>
+                    <button
+                      onClick={() =>
+                        show("edit", person.id, {
+                          meeting: meeting.id,
+                          slack: panel.slack,
+                        })
+                      }
+                    >
+                      <Pencil />
+                      Correct context
+                    </button>
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const brief = e.target.elements.brief.value;
+                      save({
+                        meetings: meetings.map((m) =>
+                          m === meeting ? { ...m, brief } : m,
+                        ),
+                      });
+                      if (e.nativeEvent.submitter.value === "finish")
+                        show("finish", person.id, {
+                          meeting: meeting.id,
+                          brief,
+                        });
+                      else close();
+                    }}
+                  >
+                    <label>
+                      Suggested opening
+                      <textarea
+                        name="brief"
+                        required
+                        defaultValue={meeting.brief || opening(person)}
+                      />
+                    </label>
+                    <details>
+                      <summary>
+                        Coaching guide · Talking through a blocker
+                      </summary>
+                      {practice}
+                    </details>
+                    <div className="actions">
+                      <button className="outline">Save draft</button>
+                      <button className="blue" value="finish">
+                        Record outcome <ArrowRight />
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
+            </>
+          )}
+          {panel.type === "finish" && (
+            <form onSubmit={finish}>
+              {profile}
+              <label>
+                Private notes
+                <textarea name="notes" placeholder="What did you learn?" />
+              </label>
+              <TaskFields person={person} />
+              <p>This completes the 1:1 and saves a private follow-up.</p>
+              <button className="blue">Complete 1:1</button>
+            </form>
+          )}
+          {["task", "new"].includes(panel.type) && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const values = Object.fromEntries(new FormData(e.target));
+                const item = {
+                  id: crypto.randomUUID(),
+                  ...values,
+                  person: Number(values.person),
+                };
+                if (panel.type === "new") {
+                  save({
+                    meetings: [
+                      ...meetings,
+                      { ...item, minutes: Number(item.minutes) },
+                    ],
+                  });
+                  prepare(item);
+                } else {
+                  save({
+                    tasks: task
+                      ? tasks.map((t) =>
+                          t === task ? { ...t, ...item, id: t.id } : t,
+                        )
+                      : [item, ...tasks],
+                  });
+                  if (!task) setFilter("Open");
+                  close();
+                }
+              }}
+            >
+              <label>
+                Team member
+                <select
+                  name="person"
+                  value={person.id}
+                  onChange={(e) =>
+                    setPanel({ ...panel, person: Number(e.target.value) })
+                  }
+                >
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {panel.type === "new" ? (
+                <>
+                  <label>
+                    Date
+                    <input
+                      type="date"
+                      name="date"
+                      required
+                      min={day()}
+                      defaultValue={day()}
+                    />
+                  </label>
+                  <label>
+                    Start time
+                    <input
+                      type="time"
+                      name="start"
+                      required
+                      defaultValue="14:00"
+                    />
+                  </label>
+                  <label>
+                    Duration
+                    <select name="minutes" defaultValue="30">
+                      {[15, 30, 45, 60].map((n) => (
+                        <option key={n} value={n}>
+                          {n} min
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p>Saved to this demo only. No calendar invite is sent.</p>
+                </>
+              ) : (
+                <TaskFields task={task} person={person} />
+              )}
+              <div className="actions">
+                {task && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      save({ tasks: tasks.filter((t) => t !== task) });
+                      close();
+                    }}
+                  >
+                    <Trash2 />
+                    Delete
+                  </button>
+                )}
+                <button className="blue">
+                  {panel.type === "new" ? "Create & prepare" : "Save follow-up"}
+                </button>
+              </div>
+            </form>
+          )}
+        </Modal>
+      )}
+    </div>
+  );
+}
+function TaskFields({ task, person }) {
+  return (
+    <>
+      <label>
+        Agreed action
+        <input
+          name="text"
+          required
+          pattern=".*\S.*"
+          defaultValue={task?.text}
+          placeholder="What happens next?"
+        />
+      </label>
+      <label>
+        Owner
+        <select name="owner" defaultValue={task?.owner}>
+          <option>Me</option>
+          <option value="Report">{person.name}</option>
+        </select>
+      </label>
+      <label>
+        Due date
+        <input
+          name="date"
+          type="date"
+          required
+          defaultValue={task?.date || day(1)}
+        />
+      </label>
+    </>
+  );
+}
+function opening(p) {
+  if (p.update === team[p.id][2] && p.goal === team[p.id][3])
+    return [
+      "How is the missing copy affecting the handoff? What can I do to help you get it in time?",
+      "What would be most useful from a second reviewer, and who could help with the rollout?",
+      "Which customer theme surprised you most? What should we change as a result?",
+      "What would make this experiment worth repeating? Which metric would show that?",
+      "What would a second training session need to cover before the team feels ready?",
+    ][p.id];
+  return suggestOpening(p.update, p.goal);
+}
+createRoot(document.getElementById("root")).render(<App />);

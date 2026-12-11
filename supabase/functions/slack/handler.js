@@ -1,0 +1,214 @@
+import { suggestOpening } from "./coaching.js";
+
+const encoder = new TextEncoder();
+const text = (value) => ({ type: "plain_text", text: value, emoji: false });
+const section = (value) => ({ type: "section", text: text(value) });
+const ack = () => new Response(null, { status: 200 });
+const denied = () => new Response("Forbidden", { status: 403 });
+
+async function verified(body, headers, secret) {
+  const timestamp = headers.get("x-slack-request-timestamp");
+  const signature = headers.get("x-slack-signature") || "";
+  if (
+    !timestamp ||
+    !/^\d+$/.test(timestamp) ||
+    Math.abs(Date.now() / 1000 - Number(timestamp)) > 300 ||
+    !/^v0=[a-f0-9]{64}$/.test(signature)
+  )
+    return false;
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["verify"],
+  );
+  const bytes = Uint8Array.from(signature.slice(3).match(/../g), (pair) =>
+    parseInt(pair, 16),
+  );
+  return crypto.subtle.verify(
+    "HMAC",
+    key,
+    bytes,
+    encoder.encode("v0:" + timestamp + ":" + body),
+  );
+}
+
+function input(id, label, value, limit, optional = false) {
+  const element = {
+    type: "plain_text_input",
+    action_id: "content",
+    multiline: true,
+    max_length: limit,
+  };
+  if (value) element.initial_value = value.slice(0, limit);
+  return { type: "input", block_id: id, label: text(label), optional, element };
+}
+
+function prepView(update) {
+  return {
+    type: "modal",
+    callback_id: "chief_prepare",
+    title: text("Prepare a conversation"),
+    submit: text("Prepare brief"),
+    close: text("Cancel"),
+    blocks: [
+      section(
+        "Review the excerpt and remove private details. Your brief opens here. Use fictional data in this pilot.",
+      ),
+      input("update", "What happened?", update, 1200),
+      input("goal", "What did you agree on?", "", 400, true),
+    ],
+  };
+}
+function briefBlocks(update, goal) {
+  return [
+    section("Update shared for this conversation\n" + update),
+    section(
+      goal
+        ? "Agreed goal\n" + goal
+        : "Start by checking what you both agreed to.",
+    ),
+    section("Suggested opening\n" + suggestOpening(update, goal)),
+    section(
+      "Before you finish, agree on one action, who owns it and when you’ll check back.",
+    ),
+  ];
+}
+function submit(view) {
+  const values = view.state?.values;
+  const update = values?.update?.content?.value?.trim();
+  const goal = values?.goal?.content?.value?.trim() || "";
+  if (!update || update.length > 1200)
+    return Response.json({
+      response_action: "errors",
+      errors: { update: "Enter a short update." },
+    });
+  if (goal.length > 400)
+    return Response.json({
+      response_action: "errors",
+      errors: { goal: "Shorten the goal to 400 characters." },
+    });
+  return Response.json({
+    response_action: "push",
+    view: {
+      type: "modal",
+      title: text("Your 1:1 brief"),
+      close: text("Back"),
+      blocks: briefBlocks(update, goal),
+    },
+  });
+}
+
+export function slackHandler(config, services) {
+  return async (request) => {
+    if (request.method !== "POST")
+      return new Response("POST required", { status: 405 });
+    if (
+      !config.secret ||
+      !config.app ||
+      !config.team ||
+      !config.managers?.length
+    )
+      return new Response("Setup required", { status: 503 });
+    const body = await request.text();
+    if (!(await verified(body, request.headers, config.secret)))
+      return denied();
+    let payload;
+    try {
+      if (request.headers.get("content-type")?.includes("application/json"))
+        payload = JSON.parse(body);
+      else {
+        const form = new URLSearchParams(body);
+        payload = form.has("payload")
+          ? JSON.parse(form.get("payload"))
+          : Object.fromEntries(form);
+      }
+    } catch {
+      return new Response("Malformed payload", { status: 400 });
+    }
+    if (!payload || typeof payload !== "object") return denied();
+    if (
+      payload.type === "url_verification" &&
+      typeof payload.challenge === "string"
+    )
+      return Response.json({ challenge: payload.challenge });
+    if (
+      payload.api_app_id !== config.app ||
+      (payload.team_id || payload.team?.id) !== config.team
+    )
+      return denied();
+    if (payload.type === "event_callback") {
+      const event = payload.event;
+      if (
+        event?.type !== "message" ||
+        event.channel_type !== "im" ||
+        !event.channel?.startsWith("D") ||
+        event.bot_id ||
+        event.subtype ||
+        !config.managers.includes(event.user) ||
+        !payload.event_id
+      )
+        return ack();
+      const update = event.text?.trim();
+      if (!update) return ack();
+      const help = /^(hi|hello|help)$/i.test(update);
+      const blocks = help
+        ? [
+            section(
+              "DM me a short fictional update for a private 1:1 brief, or use /chief to add a goal. I won’t post to your team.",
+            ),
+          ]
+        : briefBlocks(update.slice(0, 1200), "");
+      try {
+        if (await services.claim(payload.event_id)) {
+          services.background(
+            services
+              .call("chat.postMessage", {
+                channel: event.channel,
+                text: "Chief of Staff · Private coaching",
+                blocks,
+                unfurl_links: false,
+                unfurl_media: false,
+              })
+              .catch(() => console.error("Slack DM delivery failed")),
+          );
+        }
+        return ack();
+      } catch {
+        return new Response("Receipt unavailable", { status: 503 });
+      }
+    }
+    if (!config.managers.includes(payload.user_id || payload.user?.id))
+      return denied();
+    if (
+      payload.type === "view_submission" &&
+      payload.view?.callback_id === "chief_prepare"
+    )
+      return submit(payload.view);
+    const shortcut =
+      payload.type === "message_action" &&
+      payload.callback_id === "chief_message";
+    if (!shortcut && payload.command !== "/chief") return denied();
+    if (!payload.trigger_id) return denied();
+    // Unapproved channels can open a blank form, but their content stays out of the brief.
+    const permitted =
+      config.channels.includes(payload.channel?.id) &&
+      payload.channel.id.startsWith("C") &&
+      !payload.is_ext_shared_channel;
+    const update = shortcut
+      ? permitted
+        ? payload.message?.text
+        : ""
+      : payload.text;
+    try {
+      await services.call("views.open", {
+        trigger_id: payload.trigger_id,
+        view: prepView(update || ""),
+      });
+      return ack();
+    } catch {
+      return new Response("Could not open brief", { status: 502 });
+    }
+  };
+}

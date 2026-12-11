@@ -1,0 +1,47 @@
+{
+  "display_information": {
+    "name": "Chief of Staff",
+    "description": "Private coaching and preparation for your next 1:1",
+    "background_color": "#245fee"
+  },
+  "features": {
+    "bot_user": { "display_name": "Chief of Staff", "always_online": false },
+    "app_home": {
+      "home_tab_enabled": false,
+      "messages_tab_enabled": true,
+      "messages_tab_read_only_enabled": false
+    },
+    "shortcuts": [
+      {
+        "name": "Prepare a conversation",
+        "type": "message",
+        "callback_id": "chief_message",
+        "description": "Review an update and prepare a private 1:1 brief"
+      }
+    ],
+    "slash_commands": [
+      {
+        "command": "/chief",
+        "url": "https://PROJECT_REF.supabase.co/functions/v1/slack",
+        "description": "Prepare a private 1:1 brief",
+        "usage_hint": "[short update]",
+        "should_escape": false
+      }
+    ]
+  },
+  "oauth_config": {
+    "scopes": { "bot": ["commands", "chat:write", "im:history"] }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "request_url": "https://PROJECT_REF.supabase.co/functions/v1/slack",
+      "bot_events": ["message.im"]
+    },
+    "interactivity": {
+      "is_enabled": true,
+      "request_url": "https://PROJECT_REF.supabase.co/functions/v1/slack"
+    },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false
+  }
+}
