@@ -225,6 +225,7 @@ function Composer({ people, openTasks, today, show, prep, next, label, time }) {
 }
 
 export function Today({
+  coachEntry,
   manager,
   space,
   today,
@@ -418,6 +419,7 @@ export function Today({
           today={plan.today}
         />
       </section>
+      {coachEntry}
       <QuietInbox plan={plan} show={show} />
       <div className="dsh-grid">
         <section

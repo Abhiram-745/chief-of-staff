@@ -1,3 +1,4 @@
+import { CoachEntry, CoachPanel, useDemoCoach } from "./coach/Coach.jsx";
 import { Security } from "./Security.jsx";
 import { Drafts, Digest, Routines, Playbook } from "./Routines.jsx";
 import { nextOccurrence, reviewPlan } from "./routines.js";
@@ -203,6 +204,10 @@ function App({
     space ? space.dashboard : JSON.parse(localStorage.getItem(key)) || initial,
   );
   const [recent, setRecent] = useState(null);
+  const coach = useDemoCoach(!space);
+  const coachEntry = coach && (
+    <CoachEntry coach={coach} open={() => show("coach")} />
+  );
   const [page, setPage] = useState("Today");
   const [panel, setPanel] = useState(slackOutcome ? { type: "connect" } : null);
   const [hidden, toggle] = useState(false);
@@ -666,8 +671,13 @@ function App({
         )}
         <article className={page === "Today" ? "dsh dsh-wrap" : undefined}>
           {warning && <p role="alert">{warning}</p>}
+          {page !== "Today" &&
+            coach?.state?.reminder &&
+            !coach.state.completedAt &&
+            coachEntry}
           {page === "Today" ? (
             <Today
+              coachEntry={coachEntry}
               {...{
                 manager,
                 space,
@@ -834,10 +844,12 @@ function App({
               carry: "Carry forward",
               help: "About this demo",
               reset: "Reset demo?",
+              coach: "Private 1:1 coach",
             }[panel.type]
           }
           close={close}
         >
+          {panel.type === "coach" && coach && <CoachPanel coach={coach} />}
           {panel.type === "security" && space && (
             <Security
               client={client}
@@ -923,6 +935,7 @@ function App({
               <button
                 className="blue"
                 onClick={() => {
+                  coach?.send({ type: "reset" });
                   save(initial);
                   setFilter("Open");
                   setSearch("");

@@ -1,3 +1,4 @@
+import { coachSmoke } from "./coach-smoke.mjs";
 // Only intercepted browser requests. No Supabase project or Slack account needed.
 import { fixtureDatabase } from "../tests/fixture.js";
 import { chromium } from "playwright-core";
@@ -35,6 +36,29 @@ for (const name of readdirSync("public", { recursive: true }).filter((path) =>
 )) {
   assets.set("/" + name, readFileSync("public/" + name));
 }
+function serve(route, path) {
+  const body = assets.get(path === "/" ? "/index.html" : path);
+  if (!body) return route.fulfill({ status: 404 });
+  return route.fulfill({
+    headers,
+    body: typeof body === "string" ? body : Buffer.from(body),
+    contentType:
+      path === "/"
+        ? "text/html"
+        : path.endsWith(".css")
+          ? "text/css"
+          : path.endsWith(".js")
+            ? "application/javascript"
+            : path.endsWith(".svg")
+              ? "image/svg+xml"
+              : path.endsWith(".webp")
+                ? "image/webp"
+                : path.endsWith(".jpg")
+                  ? "image/jpeg"
+                  : "font/woff2",
+  });
+}
+
 const inbox = [],
   seen = new Set();
 const secret = crypto.randomUUID();
@@ -97,6 +121,7 @@ const browser = await chromium.launch({
 });
 try {
   for (const width of [1280, 360]) {
+    await coachSmoke(browser, width, origin, serve);
     const context = await browser.newContext({
       viewport: { width, height: 850 },
       serviceWorkers: "block",
@@ -160,28 +185,7 @@ try {
       const request = route.request();
       const url = new URL(request.url());
       const path = url.pathname;
-      if (url.origin === origin) {
-        const body = assets.get(path === "/" ? "/index.html" : path);
-        if (!body) return route.fulfill({ status: 404 });
-        return route.fulfill({
-          headers,
-          body: typeof body === "string" ? body : Buffer.from(body),
-          contentType:
-            path === "/"
-              ? "text/html"
-              : path.endsWith(".css")
-                ? "text/css"
-                : path.endsWith(".js")
-                  ? "application/javascript"
-                  : path.endsWith(".svg")
-                    ? "image/svg+xml"
-                    : path.endsWith(".webp")
-                      ? "image/webp"
-                      : path.endsWith(".jpg")
-                        ? "image/jpeg"
-                        : "font/woff2",
-        });
-      }
+      if (url.origin === origin) return serve(route, path);
       const reply = (json) =>
         route.fulfill({
           json,
@@ -304,6 +308,8 @@ try {
     const composer = page.getByLabel(
       "Search your workspace or write an update",
     );
+    await composer.waitFor();
+    assert.equal(await page.locator(".coachEntry").count(), 0);
     await composer.fill("Chris");
     await composer.press("Enter");
     const result = page.locator(".answers .row");

@@ -1,3 +1,4 @@
+import { exercises } from "./coach/playbook.js";
 import React, { useState } from "react";
 import {
   ArrowRight,
@@ -226,29 +227,6 @@ export function Digest({ plan, people, show, go }) {
     </>
   );
 }
-const exercises = [
-  [
-    "blocker",
-    "Work through a blocker",
-    "A launch is waiting for someone else’s input.",
-    "What’s getting in the way, and what could I take off your plate?",
-    "Agree who will ask for help and when to check back.",
-  ],
-  [
-    "feedback",
-    "Give difficult feedback",
-    "A commitment has slipped twice. Start with an observation and leave room for context.",
-    "We agreed on a date and it moved twice. What happened from your perspective?",
-    "Agree what needs to change and what support you can offer.",
-  ],
-  [
-    "delegation",
-    "Delegate with clarity",
-    "A teammate is taking on a decision for the first time.",
-    "What outcome are we aiming for, and which decisions would you like to own?",
-    "Confirm decision rights, a check-in date and when to escalate.",
-  ],
-];
 export function Playbook({ data, save, future, prepare, go }) {
   const [lesson, select] = useState(0);
   const [id, title, scenario, example, action] = exercises[lesson];

@@ -1,0 +1,97 @@
+.coachEntry button {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 13px;
+  padding: 15px 19px;
+  margin-top: 18px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: #f7f9ff;
+}
+.coachEntry button:hover {
+  background: #eff3ff;
+}
+.coachEntry button > span {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.coachEntry small {
+  font-weight: 400;
+}
+.coachEntry button > svg:first-child {
+  width: 25px;
+  height: 25px;
+}
+.coach {
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.coachByline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #40517a;
+  font-size: 13px;
+  font-weight: 550;
+}
+.coachByline svg {
+  width: 15px;
+}
+.coach h3 {
+  margin-top: 16px;
+}
+.coach p {
+  margin: 6px 0 14px;
+}
+.coachBox {
+  border-radius: 15px;
+  background: #f6f8fc;
+  padding: 14px;
+  margin: 14px 0;
+}
+.coachBox h3:first-child,
+.coachBox label:first-child {
+  margin-top: 0;
+}
+.coachBox .outline {
+  background: white;
+}
+.coach .pauseCoach,
+.coach .clearCoach {
+  color: var(--blue);
+  margin: 5px 0 0 -8px;
+}
+.coach .controls {
+  flex-wrap: wrap;
+}
+.coach input,
+.coach textarea,
+.coach select {
+  min-width: 0;
+  max-width: 100%;
+  font-size: 16px;
+}
+.coach small {
+  margin-top: 6px;
+}
+.coach button {
+  min-height: 40px;
+  white-space: normal;
+}
+.coachFields {
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+}
+.coachFields:disabled {
+  opacity: 0.6;
+}
+.coach textarea {
+  field-sizing: content;
+  min-height: 76px;
+  max-height: 45dvh;
+}
