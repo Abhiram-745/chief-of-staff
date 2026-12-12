@@ -2,8 +2,10 @@ import { PGlite } from "@electric-sql/pglite";
 import { readFileSync, readdirSync } from "node:fs";
 // Synthetic Auth catalog for the real migration chain. No network connections.
 export async function fixtureDatabase() {
-  const db = new PGlite();
+  return migrateFixture(new PGlite());
+}
 
+export async function migrateFixture(db) {
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
  create schema auth;
  create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);

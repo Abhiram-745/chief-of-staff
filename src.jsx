@@ -1,3 +1,4 @@
+import { PrivateInbox, usePrivateInbox } from "./coach/Inbox.jsx";
 import { CoachEntry, CoachPanel, useDemoCoach } from "./coach/Coach.jsx";
 import { Security } from "./Security.jsx";
 import { Drafts, Digest, Routines, Playbook } from "./Routines.jsx";
@@ -204,6 +205,7 @@ function App({
     space ? space.dashboard : JSON.parse(localStorage.getItem(key)) || initial,
   );
   const [recent, setRecent] = useState(null);
+  const inbox = usePrivateInbox(client, space?.company_id);
   const coach = useDemoCoach(!space);
   const coachEntry = coach && (
     <CoachEntry coach={coach} open={() => show("coach")} />
@@ -558,6 +560,23 @@ function App({
         )}
         <nav>
           <h4 className="shell-label">Manage</h4>
+          {space && (
+            <button
+              className="shell-row"
+              aria-label="Coach inbox"
+              onClick={() => {
+                toggle(false);
+                show("inbox");
+              }}
+            >
+              {art("spark")}Coach inbox
+              {inbox.unread > 0 && (
+                <span className="count" aria-label={inbox.unread + " unread"}>
+                  {inbox.unread}
+                </span>
+              )}
+            </button>
+          )}
           {pages.map((name, i) => (
             <React.Fragment key={name}>
               {i === 4 && <h4 className="shell-label">Workspace</h4>}
@@ -845,10 +864,17 @@ function App({
               help: "About this demo",
               reset: "Reset demo?",
               coach: "Private 1:1 coach",
+              inbox: "Coach inbox",
             }[panel.type]
           }
           close={close}
         >
+          {panel.type === "inbox" && space && (
+            <PrivateInbox
+              {...{ inbox, people, meetings, tasks, prepare, show }}
+              revision={revision.current}
+            />
+          )}
           {panel.type === "coach" && coach && <CoachPanel coach={coach} />}
           {panel.type === "security" && space && (
             <Security

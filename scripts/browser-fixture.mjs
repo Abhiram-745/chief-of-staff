@@ -1,0 +1,55 @@
+import { build } from "vite";
+import { readFileSync, readdirSync } from "node:fs";
+const api = "https://yqbpriwuamhopfjpanst.supabase.co";
+const origin = "http://127.0.0.1:5199";
+const headers = Object.fromEntries(
+  JSON.parse(readFileSync("vercel.json")).headers[0].headers.map((h) => [
+    h.key,
+    h.value,
+  ]),
+);
+const bundle = await build({
+  configFile: false,
+  envFile: false,
+  envPrefix: "CHIEF_SMOKE_PUBLIC_",
+  define: {
+    "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(api),
+    "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(
+      "sb_publishable_fixture",
+    ),
+  },
+  build: { write: false },
+  logLevel: "error",
+});
+const assets = new Map(
+  bundle.output.map((f) => ["/" + f.fileName, f.code ?? f.source]),
+);
+for (const name of readdirSync("public", { recursive: true }).filter((path) =>
+  /\.(jpg|webp|svg)$/.test(path),
+)) {
+  assets.set("/" + name, readFileSync("public/" + name));
+}
+function serve(route, path) {
+  const body = assets.get(path === "/" ? "/index.html" : path);
+  if (!body) return route.fulfill({ status: 404 });
+  return route.fulfill({
+    headers,
+    body: typeof body === "string" ? body : Buffer.from(body),
+    contentType:
+      path === "/"
+        ? "text/html"
+        : path.endsWith(".css")
+          ? "text/css"
+          : path.endsWith(".js")
+            ? "application/javascript"
+            : path.endsWith(".svg")
+              ? "image/svg+xml"
+              : path.endsWith(".webp")
+                ? "image/webp"
+                : path.endsWith(".jpg")
+                  ? "image/jpeg"
+                  : "font/woff2",
+  });
+}
+
+export { api, origin, serve };

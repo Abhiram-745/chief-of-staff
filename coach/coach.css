@@ -95,3 +95,34 @@
   min-height: 76px;
   max-height: 45dvh;
 }
+.privateInbox {
+  overflow-wrap: anywhere;
+}
+.privateInbox .line small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.privateInbox h3 {
+  margin: 10px 0;
+}
+.privateInbox .controls {
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+.inboxSetup,
+.inboxSchedule {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  margin: 10px 0;
+}
+.inboxSetup select,
+.inboxSetup input {
+  min-width: 0;
+  max-width: 100%;
+}
+.inboxSetup textarea {
+  min-height: 70px;
+}
