@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { slackHandler } from "../supabase/functions/slack/handler.js";
+import { slackHandler as router } from "../supabase/functions/slack/handler.js";
 
 const config = {
   secret: "test-only",
@@ -251,4 +251,43 @@ test("retry a failed save and suppress a duplicate acknowledgement", async () =>
     assert.equal(result.status, status);
   }
   assert.equal(replies.length, 1);
+});
+
+function slackHandler(config, services) {
+  return router(config, {
+    route: async (team, user) =>
+      team === config.team && config.managers.includes(user) ? services : null,
+  });
+}
+test("signed revocation stops routing and repeated triggers open one modal", async () => {
+  const { calls, handle } = fixture();
+  for (let i = 0; i < 2; i++)
+    await handle(signed(command, { form: "command" }));
+  assert.equal(calls.length, 1);
+  const teams = new Set(["T1", "T2"]);
+  const delivered = [];
+  const dispatch = router(config, {
+    route: async (team) =>
+      teams.has(team)
+        ? {
+            claim: async () => true,
+            call: async () => delivered.push(team),
+            background() {},
+          }
+        : null,
+    revoke: async ({ workspace, bot_ids }) => {
+      assert.deepEqual(bot_ids, ["Ubot"]);
+      teams.delete(workspace);
+    },
+  });
+  await dispatch(
+    signed({
+      ...dm,
+      event_time: 123,
+      event: { type: "tokens_revoked", tokens: { bot: ["Ubot"] } },
+    }),
+  );
+  for (const team_id of ["T1", "T2", "T3"])
+    await dispatch(signed({ ...dm, team_id }));
+  assert.deepEqual(delivered, ["T2"]);
 });

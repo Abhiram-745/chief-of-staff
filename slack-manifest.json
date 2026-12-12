@@ -5,7 +5,10 @@
     "background_color": "#245fee"
   },
   "features": {
-    "bot_user": { "display_name": "Chief of Staff", "always_online": false },
+    "bot_user": {
+      "display_name": "Chief of Staff",
+      "always_online": false
+    },
     "app_home": {
       "home_tab_enabled": false,
       "messages_tab_enabled": true,
@@ -30,12 +33,17 @@
     ]
   },
   "oauth_config": {
-    "scopes": { "bot": ["commands", "chat:write", "im:history"] }
+    "scopes": {
+      "bot": ["commands", "chat:write", "im:history"]
+    },
+    "redirect_urls": [
+      "https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack/callback"
+    ]
   },
   "settings": {
     "event_subscriptions": {
       "request_url": "https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack",
-      "bot_events": ["message.im"]
+      "bot_events": ["message.im", "app_uninstalled", "tokens_revoked"]
     },
     "interactivity": {
       "is_enabled": true,

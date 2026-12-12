@@ -1,6 +1,20 @@
 import React, { useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
+// Strip OAuth data before initializing Supabase Auth or rendering the page.
+let slackReturn;
+if (location.hash.startsWith("#slack_state=")) {
+  const params = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, "", location.pathname);
+  slackReturn = {
+    state: params.get("slack_state"),
+    code: params.get("slack_code") || "",
+  };
+}
+const installEnabled = import.meta.env.VITE_SLACK_OAUTH_ENABLED === "true";
+const slackApp = import.meta.env.VITE_SLACK_APP_ID;
+const manageSlack = (body) => client.functions.invoke("slack/admin", { body });
+
 const url = import.meta.env.VITE_SUPABASE_URL;
 const publishable = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 export const client =
@@ -178,8 +192,37 @@ function Workspaces({ user, Dashboard }) {
     else if (data.length === 1 && preferred !== null)
       select(data[0].company_id);
   }
+  const [outcome, setOutcome] = useState("");
   useEffect(() => {
-    load();
+    async function resume() {
+      const result = slackReturn;
+      if (!result) return load();
+      slackReturn = null;
+      let target;
+      try {
+        const pending = JSON.parse(sessionStorage.getItem("slackInstall"));
+        sessionStorage.removeItem("slackInstall");
+        if (!pending || pending.state !== result.state) throw Error();
+        target = pending.target;
+        const { data, error } = await manageSlack({
+          action: "finish",
+          target,
+          ...result,
+        });
+        if (error) throw error;
+        setOutcome(
+          data.connected
+            ? "Workspace connected. Link your personal Slack account below."
+            : "Installation cancelled.",
+        );
+      } catch {
+        setOutcome(
+          "Slack installation failed. Check the workspace and start again.",
+        );
+      }
+      await load(target);
+    }
+    resume();
   }, []);
   const current = spaces?.find((s) => s.company_id === selected);
   if (current)
@@ -187,6 +230,8 @@ function Workspaces({ user, Dashboard }) {
       <Dashboard
         key={selected}
         space={current}
+        slackOutcome={outcome}
+        clearOutcome={() => setOutcome("")}
         switchSpace={() => load(null)}
         reload={() => load(selected)}
       />
@@ -282,7 +327,58 @@ function Workspaces({ user, Dashboard }) {
   );
 }
 
-export function SlackInbox({ company, companyName, people, open, slackUrl }) {
+export function SlackInbox({
+  company,
+  companyName,
+  people,
+  open,
+  owner,
+  outcome,
+}) {
+  const [install, setInstall] = useState(null);
+  const active = install && !install.revoking;
+  const slackUrl =
+    active &&
+    slackApp &&
+    "https://slack.com/app_redirect?" +
+      new URLSearchParams({ app: slackApp, team: install.team });
+  async function manage(action) {
+    if (
+      action === "disconnect" &&
+      !confirm(
+        "Disconnect Slack for everyone in this company? All account links will be removed. Existing saved items will remain.",
+      )
+    )
+      return;
+    setBusy(true);
+    try {
+      const { data, error } = await manageSlack({ action, target: company });
+      if (error) throw error;
+      if (action === "start") {
+        const auth = new URL(data.url);
+        if (
+          auth.origin !== "https://slack.com" ||
+          auth.pathname !== "/oauth/v2/authorize"
+        )
+          throw Error();
+        sessionStorage.setItem(
+          "slackInstall",
+          JSON.stringify({
+            target: company,
+            state: auth.searchParams.get("state"),
+          }),
+        );
+        location.assign(auth.href);
+      } else await refresh();
+    } catch {
+      await refresh();
+      setNotice(
+        action === "start"
+          ? "Unable to start installation. Check your access and try again."
+          : "Could not confirm revocation. Retry disconnect.",
+      );
+    }
+  }
   const [linked, setLinked] = useState(null);
   const [code, setCode] = useState("");
   const [inbox, setInbox] = useState([]);
@@ -290,7 +386,8 @@ export function SlackInbox({ company, companyName, people, open, slackUrl }) {
   const [busy, setBusy] = useState(true);
   async function refresh() {
     setBusy(true);
-    const [link, items] = await Promise.all([
+    const [status, link, items] = await Promise.all([
+      client.rpc("install_status", { target: company }),
       client
         .from("slack_links")
         .select("actor")
@@ -303,14 +400,15 @@ export function SlackInbox({ company, companyName, people, open, slackUrl }) {
         .order("created_at", { ascending: false }),
     ]);
     setBusy(false);
-    if (link.error || items.error) {
+    if (link.error || items.error || status.error) {
       setNotice("Could not refresh Slack.");
       return;
     }
+    setInstall(status.data);
     setLinked(Boolean(link.data?.actor));
     setInbox(items.data);
     setNotice("");
-    if (link.data?.actor) setCode("");
+    if (link.data?.actor || !status.data || status.data.revoking) setCode("");
   }
   useEffect(() => {
     refresh();
@@ -345,24 +443,62 @@ export function SlackInbox({ company, companyName, people, open, slackUrl }) {
     <>
       <div className="connection">
         <b>{companyName}</b>
-        <small>
-          {linked === null
-            ? ""
-            : linked
-              ? "Connected"
-              : "No Slack account connected"}
-        </small>
-        {linked ? (
-          <p>
-            DM the bot <strong>save: Waiting on design feedback</strong> and
-            press Refresh. Ordinary DMs stay out of your dashboard.
-          </p>
+        {outcome && <p role="status">{outcome}</p>}
+        {linked === null ? (
+          <p>{busy ? "Checking connection…" : "Status unavailable"}</p>
         ) : (
-          <p>
-            Generate a code here and send it directly to the Chief of Staff bot
-            in Slack. Use only your own code. This requires an installed bot and
-            manager access.
-          </p>
+          <>
+            <small>
+              {active
+                ? "Slack workspace · " + install.team
+                : install
+                  ? "Disconnect pending"
+                  : "No workspace connected"}
+            </small>
+            {owner &&
+              (install ? (
+                <button disabled={busy} onClick={() => manage("disconnect")}>
+                  {active ? "Disconnect workspace" : "Retry disconnect"}
+                </button>
+              ) : installEnabled ? (
+                <button
+                  className="blue"
+                  disabled={busy}
+                  onClick={() => manage("start")}
+                >
+                  Add to Slack
+                </button>
+              ) : (
+                <p>Installation is paused pending Slack scope approval.</p>
+              ))}
+            {!owner && !install && (
+              <p>
+                Your company owner can connect Slack when installation is
+                enabled.
+              </p>
+            )}
+            {active && (
+              <>
+                <h3>
+                  {linked
+                    ? "Your Slack account is linked"
+                    : "Link your Slack account"}
+                </h3>
+                {linked ? (
+                  <p>
+                    DM the bot <strong>save: Waiting on design feedback</strong>{" "}
+                    and press Refresh. Ordinary DMs stay out of your dashboard.
+                  </p>
+                ) : (
+                  <p>
+                    Generate a code here and send it directly to the Chief of
+                    Staff bot in Slack. Use only your own code. This requires an
+                    installed bot and manager access.
+                  </p>
+                )}
+              </>
+            )}
+          </>
         )}
       </div>
       {slackUrl && (
@@ -384,9 +520,9 @@ export function SlackInbox({ company, companyName, people, open, slackUrl }) {
         <button disabled={busy} onClick={refresh}>
           {busy ? "Loading…" : "Refresh"}
         </button>
-        {linked !== null && (
+        {active && linked !== null && (
           <button disabled={busy} className="outline" onClick={connect}>
-            {linked ? "Disconnect" : "Generate link code"}
+            {linked ? "Unlink my account" : "Generate link code"}
           </button>
         )}
       </div>

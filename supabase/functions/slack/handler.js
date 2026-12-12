@@ -100,16 +100,11 @@ function submit(view) {
   });
 }
 
-export function slackHandler(config, services) {
+export function slackHandler(config, backend) {
   return async (request) => {
     if (request.method !== "POST")
       return new Response("POST required", { status: 405 });
-    if (
-      !config.secret ||
-      !config.app ||
-      !config.team ||
-      !config.managers?.length
-    )
+    if (!config.secret || !config.app)
       return new Response("Setup required", { status: 503 });
     const body = await request.text();
     if (!(await verified(body, request.headers, config.secret)))
@@ -133,25 +128,48 @@ export function slackHandler(config, services) {
       typeof payload.challenge === "string"
     )
       return Response.json({ challenge: payload.challenge });
-    if (
-      payload.api_app_id !== config.app ||
-      (payload.team_id || payload.team?.id) !== config.team
-    )
+    const team = payload.team_id || payload.team?.id;
+    if (payload.api_app_id !== config.app || !/^T[A-Z0-9]+$/.test(team || ""))
       return denied();
     if (payload.type === "event_callback") {
       const event = payload.event;
+      if (!/^[A-Za-z0-9]+$/.test(payload.event_id || "")) return denied();
+      if (["tokens_revoked", "app_uninstalled"].includes(event?.type)) {
+        const bot_ids =
+          event.type === "tokens_revoked" ? event.tokens?.bot : null;
+        if (
+          !Number.isSafeInteger(payload.event_time) ||
+          (event.type === "tokens_revoked" &&
+            (!Array.isArray(bot_ids) || !bot_ids.length))
+        )
+          return ack();
+        await backend.revoke({
+          workspace: team,
+          receipt: payload.event_id,
+          event_time: payload.event_time,
+          bot_ids,
+        });
+        return ack();
+      }
       if (
         event?.type !== "message" ||
         event.channel_type !== "im" ||
         !event.channel?.startsWith("D") ||
         event.bot_id ||
         event.subtype ||
-        !config.managers.includes(event.user) ||
+        !/^U[A-Z0-9]+$/.test(event.user || "") ||
+        payload.is_ext_shared_channel ||
         !payload.event_id
       )
         return ack();
-      const update = event.text?.trim();
+      const update = typeof event.text === "string" && event.text.trim();
       if (!update) return ack();
+      const services = await backend.route(
+        team,
+        event.user,
+        linkPattern.test(update),
+      );
+      if (!services) return ack();
       let reply;
       try {
         reply = await directReply(
@@ -179,8 +197,17 @@ export function slackHandler(config, services) {
       }
       return ack();
     }
-    if (!config.managers.includes(payload.user_id || payload.user?.id))
-      return denied();
+    const actor = payload.user_id || payload.user?.id;
+    if (!/^U[A-Z0-9]+$/.test(actor || "")) return denied();
+    const services = await backend.route(team, actor, false);
+    if (!services) return denied();
+    const hash = await crypto.subtle.digest("SHA-256", encoder.encode(body));
+    if (
+      !(await services.claim(
+        "interaction:" + btoa(String.fromCharCode(...new Uint8Array(hash))),
+      ))
+    )
+      return ack();
     if (
       payload.type === "view_submission" &&
       payload.view?.callback_id === "chief_prepare"
@@ -213,10 +240,9 @@ export function slackHandler(config, services) {
   };
 }
 
+const linkPattern = /^link\s+([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i;
 async function directReply(services, receipt, sender, update) {
-  const link = /^link\s+([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i.exec(
-    update,
-  );
+  const link = linkPattern.exec(update);
   const save = /^save:/i.test(update);
   const excerpt = save ? update.slice(5).trim() : "";
   if (link || (save && excerpt && excerpt.length <= 1200)) {

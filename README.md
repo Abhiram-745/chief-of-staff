@@ -1,6 +1,6 @@
 # Chief of Staff
 
-A manager coaching prototype with a React dashboard and a Slack bot for one internal test workspace. Use fictional examples. The signed-in dashboard stores private manager data in Supabase. The fictional demo uses separate local browser storage.
+A manager coaching prototype with a React dashboard and an independently installed Slack bot for each customer workspace. Use fictional examples. The signed-in dashboard stores private manager data in Supabase. The fictional demo uses separate local browser storage.
 
 ## Dashboard
 
@@ -8,34 +8,38 @@ Use Node 22 or newer. Run `npm ci`, then `npm run dev`. Run `npm test` for signe
 
 After email confirmation, create a company or join with a code supplied by an owner. **Invite manager** generates a single-use code for one verified email, valid for 48 hours. Share the code privately. Each membership has its own private dashboard, even for the owner. Switch workspace to join another company. Save conflicts require refreshing the stale dashboard. For the product scope see [the plan](PRODUCT_AND_ARCHITECTURE.md).
 
-## Install in a Slack development workspace
+## Vercel release
 
-1. Use the dedicated Chief of Staff Supabase project and create a Slack app **from scratch** at [Slack Apps](https://api.slack.com/apps). Choose the internal workspace. From Basic Information, collect the app ID and signing secret. Use Copy member ID in Slack to get each enrolled test manager's ID. Find the workspace ID in the Slack web URL after `/client/`.
-2. In Supabase Edge Function secrets, set the following names. The bot token comes after install. Keep secrets out of Vercel client variables, repository files and chat.
+Import only this repository on main. The Vite build runs `node scripts/vercel-env.mjs && npm run build` and serves `dist`. The environment guard prevents an accidental demo-only release. The SPA rewrite, framing restrictions, CSP and referrer policy live in [vercel.json](vercel.json). Keep previews protected. The London project is the only allowed remote API origin.
 
-| Setting | Value |
+1. Set **Vercel → Project Settings → Environment Variables** with `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. Optional public settings are `VITE_SLACK_APP_ID` for the bot deep link and `VITE_SLACK_OAUTH_ENABLED` for the owner install button. Keep the latter off until approval. Never add private tokens, service role keys, app secrets or encryption keys to Vercel.
+2. Set the production HTTPS origin as the London Supabase Auth site URL and allow the exact email confirmation redirect. Keep email confirmation on. Test sign-up, confirmation, sign-in, invite acceptance, tenant isolation, reload, sign-out, direct navigation and security headers on the chosen host. Check logs for accidental payloads before onboarding customers.
+3. Run `npm test` and the Vercel build before release. Tests exercise signed fixtures and migrations in an isolated PostgreSQL engine. For local fictional practice without deployment variables, run `npm run dev`. Keep real data out of the demo.
+
+## Slack release gates
+
+Keep the sandbox uninstalled until explicit approval for the three bot scopes. `commands` enables /chief and shortcuts, `chat:write` replies to bot DMs and `im:history` receives messages sent to this bot. No channel history, user tokens or history fetches. Keep public distribution disabled until separately approved. Customer workspaces require Slack distribution eligibility and their own Slack installation approval.
+
+| Slack setting | London URL |
 |---|---|
-| SLACK_SIGNING_SECRET | Signing secret from Basic Information |
-| SLACK_APP_ID | App ID beginning with A |
-| SLACK_TEAM_ID | Workspace ID beginning with T |
-| SLACK_MANAGER_IDS | Comma-separated Slack member IDs allowed to use the bot |
-| SLACK_CHANNEL_IDS | Optional comma-separated C IDs of verified internal pilot channels approved for shortcut prefill. Omit for a blank form everywhere. |
-| SLACK_BOT_TOKEN | Bot User OAuth Token from OAuth & Permissions after installation |
+| OAuth v2 redirect | https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack/callback |
+| Events, interactivity, shortcut and /chief | https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack |
+| Dashboard administration only | https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack/admin |
 
-3. The London project already has the migrations and Slack function. For future releases, run these commands with the Supabase CLI signed in from the repository root.
+Configure **Supabase → London project → Edge Functions → Secrets** privately.
 
-```sh
-supabase link --project-ref yqbpriwuamhopfjpanst
-supabase db push
-supabase functions deploy slack
-```
+- `SLACK_APP_ID`, `SLACK_SIGNING_SECRET`, `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET` come from Slack Basic Information.
+- `SLACK_TOKEN_ENCRYPTION_KEY` is a securely generated base64 encoding of 32 random bytes. Keep a secure backup. Changing it requires re-encryption or disconnecting existing installations first.
+- `APP_ORIGIN` is the exact production HTTPS dashboard origin without a trailing slash. `SLACK_OAUTH_ENABLED` defaults off. Both the server and Vercel enable flags must be set to true after approval for the button to work.
+- Leave optional `SLACK_CHANNEL_IDS` unset for blank shortcut forms. Only explicitly approved internal channel IDs may be listed. Hosted functions supply `SUPABASE_URL`, `SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`.
 
-The endpoint accepts Slack-signed requests using the function-specific JWT setting in supabase/config.toml. Hosted Supabase supplies SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. The signing secret and allowlist must be available before Slack checks the callback URL.
+Apply migrations in order and deploy the slack function with its dedicated config. Gateway JWT checking is off for Slack signatures. The admin route separately verifies the session with Supabase Auth and checks company ownership in SQL. After approval, review [the manifest](slack-manifest.json), verify the signed Events URL and test in the sandbox first. Keep org-wide installs and token rotation off for this version. Test uninstall, revoke, retry and reconnect before customer release.
 
-4. In the Slack app's **App Manifest** editor, select JSON. Paste [slack-manifest.json](slack-manifest.json) for the London project. Save and verify the Events API URL. Install the app to the development workspace, then add SLACK_BOT_TOKEN to the Supabase secrets. Reinstall after changing scopes.
-5. Optionally set VITE_SLACK_APP_ID and VITE_SLACK_TEAM_ID to the public IDs in the dashboard build environment and rebuild. **Open in Slack** then launches the bot. The demo still offers the fictional sandbox.
+The company owner selects **Slack inbox → Add to Slack**. Finish in the same tab within five minutes. The state digest is single-use and bound to this admin and company. Only one active installation can claim a Slack team. The database stores only AES-GCM ciphertext for the bot token, bound to both IDs. An unexpected grant or mapping conflict fails closed. Review any rejected grant in Slack before retrying. Never revoke a different company's installation to resolve a conflict.
 
-## Verify in Slack
+**Disconnect workspace** disables routing and clears personal pairings immediately. It requests token revocation and retains the disabled mapping until confirmed. Retry a pending disconnect. Signed uninstall and matching bot revocation events also clear pairings. Existing saved notes remain private to their owners. Reinstallation requires fresh personal links.
+
+## Verify in Slack after approval and personal linking
 
 - Run `/chief Waiting on a reviewer`, add an agreed goal, and prepare a brief. Use Back to correct the inputs. The result stays inside the manager's modal.
 - Select **Prepare a conversation** on a fictional update in an approved internal channel. Check that the form contains the excerpt. Try a different channel and verify it opens blank. Slack includes the selected message in the incoming shortcut payload even when prefill is disabled. Review the channel list whenever sharing changes and remove channels before enabling Slack Connect.
@@ -47,6 +51,6 @@ The endpoint accepts Slack-signed requests using the function-specific JWT setti
 2. DM the app an ordinary update. The bot answers privately using the coaching playbook. Slack retains messages according to its workspace settings. The database records only an event ID and receipt time for duplicate suppression.
 3. DM `save: Waiting on design feedback` to explicitly save up to 1,200 characters. The function commits the receipt and excerpt together. A duplicate event cannot create a second inbox item. A failed reply may leave a successful save without a confirmation, so refresh the inbox before resending.
 4. Press **Refresh**, select a direct report, then **Review update**. Edit the excerpt before saving it to that person’s profile and preparing the brief. Closing the form leaves the profile untouched.
-5. **Delete from inbox** removes the excerpt from the inbox only. The separate profile copy can be edited in People. **Disconnect** stops future saves and keeps existing items. Receipts older than one day are removed at the next claim.
+5. **Delete from inbox** removes the excerpt from the inbox only. The separate profile copy can be edited in People. **Unlink my account** stops future saves and keeps existing items. Receipts older than one day are removed at the next claim.
 
 The bot uses templates. Review [Slack distribution requirements](https://slack.com/terms-of-service/api) before customer rollout.

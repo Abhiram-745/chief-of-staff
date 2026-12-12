@@ -1,14 +1,5 @@
 import { Account, client, Invite, SlackInbox } from "./Account.jsx";
 import { suggestOpening } from "./supabase/functions/slack/coaching.js";
-const slackApp = import.meta.env.VITE_SLACK_APP_ID;
-const slackTeam = import.meta.env.VITE_SLACK_TEAM_ID;
-const slackUrl =
-  slackApp &&
-  slackTeam &&
-  "https://slack.com/app_redirect?app=" +
-    encodeURIComponent(slackApp) +
-    "&team=" +
-    encodeURIComponent(slackTeam);
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -29,9 +20,8 @@ import {
 import "@fontsource-variable/geist/index.css";
 import "./style.css";
 
-const today = new Date();
 function day(offset = 0) {
-  const date = new Date(today);
+  const date = new Date();
   date.setDate(date.getDate() + offset);
   return [
     date.getFullYear(),
@@ -104,7 +94,7 @@ const initial = {
     {
       id: "first",
       person: 0,
-      date: day(today.getHours() >= 10 ? 1 : 0),
+      date: day(new Date().getHours() >= 10 ? 1 : 0),
       start: "10:30",
       minutes: 30,
     },
@@ -177,7 +167,19 @@ function Modal({ title, close, children, saving }) {
     </dialog>
   );
 }
-function App({ space, switchSpace, reload, exitDemo }) {
+function App({
+  space,
+  switchSpace,
+  reload,
+  exitDemo,
+  slackOutcome,
+  clearOutcome,
+}) {
+  const [today, setToday] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setToday(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
   const manager = space?.display_name || "Alex Morgan";
   const [sync, setSync] = useState("idle");
   const revision = useRef(space?.revision);
@@ -198,7 +200,7 @@ function App({ space, switchSpace, reload, exitDemo }) {
     space ? space.dashboard : JSON.parse(localStorage.getItem(key)) || initial,
   );
   const [page, setPage] = useState("Today");
-  const [panel, setPanel] = useState(null);
+  const [panel, setPanel] = useState(slackOutcome ? { type: "connect" } : null);
   const [hidden, toggle] = useState(false);
   const [filter, setFilter] = useState("Open");
   const [search, setSearch] = useState("");
@@ -207,18 +209,25 @@ function App({ space, switchSpace, reload, exitDemo }) {
   const openTasks = tasks
     .filter((t) => !t.done)
     .sort((a, b) => a.date.localeCompare(b.date));
+  const due = openTasks.filter((t) => t.date <= day());
+  const overdue = due.filter((t) => t.date < day()).length;
   const upcoming = meetings
     .filter((m) => !m.finished)
     .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-  const next = upcoming.find(
+  const future = upcoming.filter(
     (m) =>
       new Date(m.date + "T" + m.start).getTime() + m.minutes * 60000 >
       Date.now(),
   );
+  const past = upcoming.slice(0, upcoming.length - future.length);
+  const next = future[0];
   const person = people[panel?.person];
   const meeting = meetings.find((m) => m.id === panel?.meeting);
   const task = tasks.find((t) => t.id === panel?.task);
-  const close = () => setPanel(null);
+  const close = () => {
+    clearOutcome?.();
+    setPanel(null);
+  };
   function go(where) {
     setPage(where);
     close();
@@ -329,6 +338,7 @@ function App({ space, switchSpace, reload, exitDemo }) {
               <span
                 className={"due " + (t.date <= day() && !t.done ? "soon" : "")}
               >
+                {!t.done && t.date < day() && <strong>Overdue · </strong>}
                 {label(t.date)}
               </span>
               <ChevronRight />
@@ -563,20 +573,56 @@ function App({ space, switchSpace, reload, exitDemo }) {
                   </div>
                   <button className="blue" onClick={() => prepare(next)}>
                     <Sparkles />
-                    {next.brief ? "Open brief" : "Prepare brief"}
+                    {next.brief ? "Edit draft" : "Prepare brief"}
                     <ArrowRight />
                   </button>
                 </section>
               ) : (
-                <p className="empty">
-                  {people.length
-                    ? "Schedule a 1:1 when you’re ready."
-                    : "Add your first direct report to prepare a conversation."}
-                </p>
+                <section className="hero welcome">
+                  <div className="kicker">
+                    <span />
+                    Next 1:1
+                  </div>
+                  <h2>
+                    {people.length
+                      ? "No upcoming 1:1s"
+                      : "Prepare your first 1:1"}
+                  </h2>
+                  <p>
+                    {people.length
+                      ? "Schedule time with a direct report to start a private draft."
+                      : "Add a direct report, then turn an update and a goal into a conversation opening."}
+                  </p>
+                  {upcoming.length > 0 && (
+                    <button
+                      className="blue"
+                      onClick={() => prepare(upcoming[upcoming.length - 1])}
+                    >
+                      Review last 1:1 <ArrowRight />
+                    </button>
+                  )}
+                </section>
+              )}
+              {people.length > 0 && (
+                <div className="quick">
+                  <button onClick={() => show("task", next?.person ?? 0)}>
+                    <Plus />
+                    Add follow-up
+                  </button>
+                  {space && (
+                    <button onClick={() => show("connect")}>
+                      <Slack />
+                      Review Slack saves
+                    </button>
+                  )}
+                </div>
               )}
               <div className="line heading">
                 <h2>
-                  Follow-ups <span className="count">{openTasks.length}</span>
+                  {due.length ? "Due by today" : "Follow-ups"}{" "}
+                  <span className="count">
+                    {due.length || openTasks.length}
+                  </span>
                 </h2>
                 <button
                   onClick={() => {
@@ -587,20 +633,32 @@ function App({ space, switchSpace, reload, exitDemo }) {
                   View all <ChevronRight />
                 </button>
               </div>
-              {taskList(openTasks.slice(0, 3))}
-              <div className="line heading">
-                <h2>Team updates</h2>
-                {!space && (
-                  <button onClick={() => show("slack")}>
-                    <Slack />
-                    Open sandbox <ChevronRight />
-                  </button>
-                )}
-              </div>
-              {people.length ? (
-                updates()
+              {overdue > 0 && (
+                <p className="late">
+                  {overdue} overdue · {due.length - overdue} due today
+                </p>
+              )}
+              {openTasks.length ? (
+                taskList(due.length ? due : openTasks.slice(0, 3))
               ) : (
-                <p>Team updates will appear here.</p>
+                <p className="empty">
+                  You’re caught up. Add a follow-up or record one after your
+                  next 1:1.
+                </p>
+              )}
+              {people.length > 0 && (
+                <>
+                  <div className="line heading">
+                    <h2>Team updates</h2>
+                    {!space && (
+                      <button onClick={() => show("slack")}>
+                        <Slack />
+                        Open sandbox <ChevronRight />
+                      </button>
+                    )}
+                  </div>
+                  {updates()}
+                </>
               )}
             </>
           ) : (
@@ -657,10 +715,16 @@ function App({ space, switchSpace, reload, exitDemo }) {
               {page === "1:1s" && (
                 <>
                   <h3>Upcoming</h3>
-                  {upcoming.length ? (
-                    upcoming.map(meetingRow)
+                  {future.length ? (
+                    future.map(meetingRow)
                   ) : (
                     <p>No upcoming meetings.</p>
+                  )}
+                  {past.length > 0 && (
+                    <>
+                      <h3>Awaiting outcome</h3>
+                      {past.map(meetingRow)}
+                    </>
                   )}
                   <h3>Completed</h3>
                   {meetings.some((m) => m.finished) ? (
@@ -755,7 +819,7 @@ function App({ space, switchSpace, reload, exitDemo }) {
               </label>
               <label>
                 Agreed goal
-                <textarea name="goal" />
+                <textarea maxLength={1200} name="goal" />
               </label>
               <button className="blue">Add person</button>
             </form>
@@ -766,7 +830,8 @@ function App({ space, switchSpace, reload, exitDemo }) {
               company={space.company_id}
               companyName={space.companies.name}
               people={people}
-              slackUrl={slackUrl}
+              owner={space.companies.owner_id === space.manager_id}
+              outcome={slackOutcome}
               open={(person, excerpt) => show("excerpt", person, { excerpt })}
             />
           )}
@@ -849,7 +914,7 @@ function App({ space, switchSpace, reload, exitDemo }) {
                   update: form.update.trim(),
                 };
                 const target =
-                  meeting || upcoming.find((m) => m.person === person.id);
+                  meeting || future.find((m) => m.person === person.id);
                 const create = !target && panel.type === "excerpt";
                 const draft = {
                   person: person.id,
@@ -858,17 +923,10 @@ function App({ space, switchSpace, reload, exitDemo }) {
                   start: today.toTimeString().slice(0, 5),
                   minutes: 30,
                 };
-                const revised = meetings.map((m) =>
-                  m.person === person.id &&
-                  !m.finished &&
-                  (person.goal !== changed.goal ||
-                    person.update !== changed.update)
-                    ? { ...m, brief: null }
-                    : m,
-                );
+                // A context correction may regenerate suggestions, never a manager's saved draft.
                 save({
                   people: people.map((p) => (p === person ? changed : p)),
-                  meetings: create ? [...revised, draft] : revised,
+                  meetings: create ? [...meetings, draft] : meetings,
                 });
                 if (panel.type === "excerpt" || meeting)
                   prepare(
@@ -883,18 +941,23 @@ function App({ space, switchSpace, reload, exitDemo }) {
                 {space ? "Manager update" : "Slack sandbox excerpt"}
                 <textarea
                   name="update"
+                  maxLength={4000}
                   defaultValue={panel.excerpt ?? person.update}
                 />
               </label>
               <label>
                 Agreed goal
-                <textarea name="goal" defaultValue={person.goal} />
+                <textarea
+                  maxLength={1200}
+                  name="goal"
+                  defaultValue={person.goal}
+                />
               </label>
               <p>
-                Changes replace this person’s saved context and refresh upcoming
-                drafts.
+                Changes update this person’s context. Saved drafts stay as
+                written.
                 {panel.type === "excerpt" &&
-                  !upcoming.some((m) => m.person === person.id) &&
+                  !future.some((m) => m.person === person.id) &&
                   " This starts a new 30-minute 1:1 now."}
               </p>
               <button className="blue">
@@ -975,10 +1038,29 @@ function App({ space, switchSpace, reload, exitDemo }) {
                       Suggested opening
                       <textarea
                         name="brief"
+                        maxLength={4000}
                         required
                         defaultValue={meeting.brief || opening(person)}
                       />
                     </label>
+                    {meeting.brief && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          const field = e.currentTarget.form.elements.brief;
+                          if (
+                            confirm(
+                              "Replace the text in this editor with a new suggestion? Your saved draft stays unchanged until you save.",
+                            )
+                          ) {
+                            field.value = opening(person);
+                            field.focus();
+                          }
+                        }}
+                      >
+                        Suggest a new opening
+                      </button>
+                    )}
                     <details>
                       <summary>
                         Coaching guide · Talking through a blocker
@@ -1001,7 +1083,11 @@ function App({ space, switchSpace, reload, exitDemo }) {
               {profile}
               <label>
                 Private notes
-                <textarea name="notes" placeholder="What did you learn?" />
+                <textarea
+                  name="notes"
+                  maxLength={8000}
+                  placeholder="What did you learn?"
+                />
               </label>
               <TaskFields person={person} />
               <p>This completes the 1:1 and saves a private follow-up.</p>
@@ -1064,7 +1150,7 @@ function App({ space, switchSpace, reload, exitDemo }) {
                       name="date"
                       required
                       min={day()}
-                      defaultValue={day()}
+                      defaultValue={day(today.getHours() >= 14 ? 1 : 0)}
                     />
                   </label>
                   <label>
@@ -1086,7 +1172,12 @@ function App({ space, switchSpace, reload, exitDemo }) {
                       ))}
                     </select>
                   </label>
-                  <p>Saved to this demo only. No calendar invite is sent.</p>
+                  <p>
+                    {space
+                      ? "Private to your dashboard."
+                      : "Saved to this demo only."}{" "}
+                    No calendar invite is sent.
+                  </p>
                 </>
               ) : (
                 <TaskFields task={task} person={person} />
@@ -1122,6 +1213,7 @@ function TaskFields({ task, person }) {
         Agreed action
         <input
           name="text"
+          maxLength={500}
           required
           pattern=".*\S.*"
           defaultValue={task?.text}

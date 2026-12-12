@@ -794,3 +794,64 @@ dialog .lesson p {
 dialog .actions {
   margin: 12px 0;
 }
+.quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.quick button {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 8px 13px;
+  font-size: 13px;
+  color: #364056;
+}
+.quick svg {
+  width: 16px;
+  height: 16px;
+}
+.due {
+  width: auto;
+  min-width: 84px;
+}
+.due strong,
+.late {
+  color: #ae422d;
+  font-weight: 550;
+}
+.late {
+  margin: -3px 0 12px;
+  font-size: 13px;
+}
+.connection button {
+  margin: 12px 0;
+}
+.connection small {
+  display: block;
+  margin-top: 5px;
+}
+.hero h2,
+.intro h1,
+.connection,
+.lesson {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .quick button {
+    font-size: 12px;
+    padding: 8px;
+  }
+  .intro button {
+    flex-shrink: 0;
+  }
+}
+.welcome p {
+  max-width: 350px;
+  margin: 10px 0 0;
+  color: #3d516a;
+  line-height: 1.55;
+}
+.welcome h2 {
+  max-width: 410px;
+}

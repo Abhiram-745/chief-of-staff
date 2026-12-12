@@ -36,16 +36,52 @@ test("tenant isolation, email-bound one-use invites and optimistic locking", asy
       query("select save_dashboard($1,0,$2)", [company, snapshot]),
       /Workspace changed/,
     );
+    const manage = async (action, i, tenant, nonce, team = null) =>
+      (
+        await query(
+          "select manage_install($1,$2,$3,$4,$5,'Ubot','opaque') as result",
+          [action, users[i].id, tenant, nonce, team],
+        )
+      )[0].result;
+    await assert.rejects(
+      manage("start", 0, company, "abc"),
+      /permission denied/,
+    );
+    await assert.rejects(
+      query("select * from chief_private.installs"),
+      /permission denied/,
+    );
+    await assert.rejects(
+      query("select slack_route('T1','U',true)"),
+      /permission denied/,
+    );
+    await db.exec("set role service_role");
+    assert.equal(await manage("start", 0, company, "expired"), true);
+    await db.exec(
+      "reset role; update chief_private.oauth set expires=now()-interval '1 second'; set role service_role",
+    );
+    assert.equal(await manage("consume", 0, company, "expired"), false);
+    assert.equal(await manage("start", 0, company, "abc"), true);
+    assert.equal(await manage("consume", 1, company, "abc"), null);
+    assert.equal(await manage("consume", 0, company, "wrong"), false);
+    assert.equal(await manage("consume", 0, company, "abc"), true);
+    assert.equal(await manage("consume", 0, company, "abc"), false);
+    assert.equal(await manage("install", 0, company, "abc", "T1"), true);
+    await db.exec("set role authenticated");
+    assert.deepEqual(
+      (await query("select install_status($1) as status", [company]))[0].status,
+      { team: "T1", revoking: false },
+    );
     const [{ link }] = await query("select start_slack_link($1) as link", [
       company,
     ]);
-    const command = "select slack_command('T','U',$1,$2) as ok";
+    const command = "select slack_command('T1','U',$1,$2) as ok";
     await assert.rejects(query(command, ["link", link]), /permission denied/);
     await db.exec("set role service_role");
     assert.equal((await query(command, ["link", link]))[0].ok, true);
     assert.equal((await query(command, ["link", link]))[0].ok, false);
     const deliver =
-      "select accept_slack_command('event','T','U','save','Example') as ok";
+      "select accept_slack_command('event','T1','U','save','Example') as ok";
     assert.equal((await query(deliver))[0].ok, true);
     assert.equal((await query(deliver))[0].ok, null);
     assert.equal(
@@ -54,7 +90,7 @@ test("tenant isolation, email-bound one-use invites and optimistic locking", asy
       false,
     );
     assert.equal(
-      (await query("select slack_command('T','U2','save','Example') as ok"))[0]
+      (await query("select slack_command('T1','U2','save','Example') as ok"))[0]
         .ok,
       false,
     );
@@ -72,6 +108,64 @@ test("tenant isolation, email-bound one-use invites and optimistic locking", asy
       query("select save_dashboard($1,1,$2)", [company, snapshot]),
       /access revoked/,
     );
+    await assert.rejects(
+      query("select start_slack_link($1)", [company]),
+      /Installation required/,
+    );
+    const [{ other }] = await query(
+      "select join_company('Third','Other') as other",
+    );
+    assert.equal(
+      (await query("select install_status($1) as status", [company]))[0].status,
+      null,
+    );
+    await db.exec("set role service_role");
+    for (const team of ["T1", "T2"]) {
+      assert.equal(await manage("start", 2, other, team), true);
+      assert.equal(await manage("consume", 2, other, team), true);
+      assert.equal(
+        await manage("install", 2, other, team, team),
+        team === "T2",
+      );
+    }
+    await db.exec("set role authenticated");
+    const [{ pair }] = await query("select start_slack_link($1) as pair", [
+      other,
+    ]);
+    await db.exec("set role service_role");
+    const route = async (team) =>
+      (await query("select slack_route($1,'U',false) as result", [team]))[0]
+        .result;
+    assert.equal(await route("T3"), null);
+    assert.equal(await route("T2"), null);
+    assert.equal((await query(command, ["link", pair]))[0].ok, false);
+    assert.equal(
+      (await query(command.replace("T1", "T2"), ["link", pair]))[0].ok,
+      true,
+    );
+    assert.equal((await route("T2")).company, other);
+    assert.equal((await route("T1")).company, company);
+    assert.equal(await manage("disconnect", 1, company, null), null);
+    await manage("disconnect", 2, other, null);
+    assert.equal(await route("T2"), null);
+    assert.equal(
+      (await query(command.replace("T1", "T2"), ["save", "no"]))[0].ok,
+      false,
+    );
+    const retire = async (id, time, bot) =>
+      (
+        await query("select retire_install('T1',$1,$2,array[$3],null) as ok", [
+          id,
+          time,
+          bot,
+        ])
+      )[0].ok;
+    assert.equal(await retire("old", 1, "Ubot"), false);
+    assert.equal(await retire("wrong", 9999999999, "Uother"), false);
+    assert.equal(await retire("revoke", 9999999999, "Ubot"), true);
+    assert.equal(await route("T1"), null);
+    assert.equal((await query(command, ["save", "no"]))[0].ok, false);
+    await db.exec("set role authenticated");
     await login(1);
     await query("select join_company('Lee',null,$1)", [code]);
     await assert.rejects(
