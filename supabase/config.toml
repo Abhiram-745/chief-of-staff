@@ -3,3 +3,6 @@ project_id = "chief-of-staff"
 # Slack signs the original request body. The handler verifies it before parsing.
 [functions.slack]
 verify_jwt = false
+
+[functions.instabox]
+verify_jwt = true

@@ -68,8 +68,6 @@ aside {
 .brand,
 .identity,
 .line,
-.meta,
-.kicker,
 header,
 h2,
 .task,
@@ -296,69 +294,11 @@ h1 {
   align-self: flex-end;
   margin-bottom: 2px;
 }
-.hero {
-  border-radius: 18px;
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  background: #f1f7ff;
-  padding: 27px 32px 29px;
-  box-shadow: 0 0 0 1px #102d5810;
-}
-.hero:before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(
-      90deg,
-      #f1f7ff 5%,
-      #f1f7ffef 24%,
-      #f1f7ff88 45%,
-      transparent 75%
-    ),
-    url(/sky-hero-valley.webp) center bottom/cover;
-  z-index: -1;
-}
-.kicker {
-  color: #285ac9;
-  font-size: 13px;
-  gap: 7px;
-  font-weight: 570;
-}
-.kicker span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #326fff;
-  box-shadow: 0 0 0 4px #3068ff11;
-  margin: 0 3px;
-}
 h2 {
   font-size: 20px;
   font-weight: 590;
   letter-spacing: -0.65px;
   gap: 9px;
-}
-.hero h2 {
-  gap: 13px;
-  margin: 16px 0 10px;
-  font-size: 27px;
-  letter-spacing: -1px;
-}
-.meta {
-  gap: 7px;
-  color: #454e62;
-  font-size: 13.5px;
-}
-.meta svg {
-  width: 16px;
-}
-.meta i {
-  height: 14px;
-  width: 1px;
-  background: #bfccde;
-  margin: 0 5px;
 }
 .blue {
   background: var(--blue);
@@ -371,15 +311,8 @@ h2 {
 .blue:hover {
   background: #174cd1;
 }
-.hero .blue {
-  margin-top: 23px;
-  padding: 10px 15px;
-}
 .blue svg {
   width: 16px;
-}
-.hero .blue svg:last-child {
-  margin-left: 5px;
 }
 .heading {
   margin: 30px 0 12px;
@@ -646,18 +579,6 @@ summary {
     gap: 10px;
     height: 57px;
   }
-  .hero {
-    padding: 20px;
-  }
-  .hero h2 {
-    font-size: 23px;
-  }
-  .hero:before {
-    background-position: 65% bottom;
-    background-image:
-      linear-gradient(95deg, #f1f7fffe, #f1f7ffcd 42%, #ffffff10 90%),
-      url(/sky-hero-valley.webp);
-  }
   .intro .outline {
     padding: 8px;
     font-size: 12px;
@@ -665,10 +586,6 @@ summary {
   }
   .intro {
     margin-bottom: 19px;
-  }
-  .date,
-  .meta {
-    font-size: 12px;
   }
   .heading {
     margin-top: 20px;
@@ -728,9 +645,7 @@ summary {
   min-height: 100dvh;
   display: grid;
   place-items: center;
-  background:
-    linear-gradient(#f1f7ff96, #f1f7ff22),
-    url(/sky-hero-valley.webp) center/cover;
+  background: #f6f8fc;
   padding: 24px;
 }
 .account section {
@@ -738,7 +653,8 @@ summary {
   width: min(100%, 430px);
   padding: 30px;
   border-radius: 22px;
-  box-shadow: 0 14px 60px #16387a22;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 .account .brand {
@@ -794,23 +710,6 @@ dialog .lesson p {
 dialog .actions {
   margin: 12px 0;
 }
-.quick {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
-}
-.quick button {
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  padding: 8px 13px;
-  font-size: 13px;
-  color: #364056;
-}
-.quick svg {
-  width: 16px;
-  height: 16px;
-}
 .due {
   width: auto;
   min-width: 84px;
@@ -831,29 +730,15 @@ dialog .actions {
   display: block;
   margin-top: 5px;
 }
-.hero h2,
 .intro h1,
 .connection,
 .lesson {
   overflow-wrap: anywhere;
 }
 @media (max-width: 600px) {
-  .quick button {
-    font-size: 12px;
-    padding: 8px;
-  }
   .intro button {
     flex-shrink: 0;
   }
-}
-.welcome p {
-  max-width: 350px;
-  margin: 10px 0 0;
-  color: #3d516a;
-  line-height: 1.55;
-}
-.welcome h2 {
-  max-width: 410px;
 }
 .taskTools,
 .shareField,
@@ -909,17 +794,11 @@ dialog .actions {
   }
 }
 /* Manager workspace */
-.overview,
 .quiet,
 .practiceGrid {
   display: grid;
   gap: 12px;
 }
-.overview {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin-bottom: 20px;
-}
-.overview button,
 .quiet button,
 .routineCard,
 .callout {
@@ -927,7 +806,6 @@ dialog .actions {
   border-radius: 14px;
   box-shadow: 0 2px 5px #19245b05;
 }
-.overview button,
 .quiet button,
 .callout,
 .routineTitle,
@@ -939,7 +817,6 @@ dialog .actions {
   align-items: center;
   gap: 12px;
 }
-.overview button,
 .quiet button {
   justify-content: flex-start;
   text-align: left;
@@ -947,33 +824,13 @@ dialog .actions {
   color: #525c6e;
   font-size: 13px;
 }
-.overview button:hover,
 .quiet button:hover {
   border-color: #c5d6fd;
   background: #f7faff;
 }
-.overview strong {
-  color: #202733;
-  font-size: 18px;
-  margin-right: 4px;
-  vertical-align: middle;
-}
-.overview em {
-  color: #b44d2f;
-  font-style: normal;
-  margin-left: 5px;
-  font-size: 12px;
-}
-.overview svg,
 .quiet svg:first-child,
 .glyph {
   color: #2863ec;
-}
-.overview button:nth-child(2) svg {
-  color: #09856f;
-}
-.overview button:nth-child(3) svg {
-  color: #8059bc;
 }
 .quiet {
   grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
@@ -1088,24 +945,6 @@ progress {
   max-width: 100%;
 }
 @media (max-width: 700px) {
-  .overview {
-    gap: 6px;
-    margin-bottom: 14px;
-  }
-  .overview button {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 6px;
-    padding: 11px 8px;
-    font-size: 12px;
-    line-height: 1.3;
-  }
-  .overview strong {
-    display: block;
-  }
-  .overview em {
-    display: none;
-  }
   .practiceGrid {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;

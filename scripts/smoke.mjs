@@ -30,6 +30,28 @@ const bundle = await build({
 const assets = new Map(
   bundle.output.map((f) => ["/" + f.fileName, f.code ?? f.source]),
 );
+for (const name of [
+  "grain.svg",
+  "0.jpg",
+  "1.jpg",
+  "2.jpg",
+  "3.jpg",
+  "4.jpg",
+  "5.jpg",
+  ...[
+    "chat",
+    "clock",
+    "company",
+    "document",
+    "flag",
+    "home",
+    "kanban",
+    "library",
+    "settings",
+  ].map((name) => name + "-v1.webp"),
+]) {
+  assets.set("/" + name, readFileSync("public/" + name));
+}
 const inbox = [],
   seen = new Set();
 const secret = crypto.randomUUID();
@@ -168,7 +190,13 @@ try {
                 ? "text/css"
                 : path.endsWith(".js")
                   ? "application/javascript"
-                  : "font/woff2",
+                  : path.endsWith(".svg")
+                    ? "image/svg+xml"
+                    : path.endsWith(".webp")
+                      ? "image/webp"
+                      : path.endsWith(".jpg")
+                        ? "image/jpeg"
+                        : "font/woff2",
         });
       }
       const reply = (json) =>
@@ -290,6 +318,25 @@ try {
     await page.locator("[name=email]").fill(user.email);
     await page.locator("[name=password]").fill("fictional");
     await click("Sign in");
+    const composer = page.getByLabel(
+      "Search your workspace or write an update",
+    );
+    await composer.fill("Chris");
+    await composer.press("Enter");
+    const result = page.locator(".answers .row");
+    await result.click();
+    await page.getByText("No update saved.").waitFor();
+    await click("Close");
+    await composer.fill("Draft until confirmed");
+    await click("Log update");
+    await result.click();
+    assert.equal(
+      await page.locator("[name=update]").inputValue(),
+      "Draft until confirmed",
+    );
+    await click("Close");
+    assert.equal(space.revision, 0);
+    assert.equal(space.dashboard.people[0].update, "");
     await click("Slack inbox");
     await page.getByText("Waiting on design", { exact: true }).waitFor();
     assert.equal(await button("Disconnect workspace").count(), owner ? 1 : 0);
@@ -309,6 +356,9 @@ try {
     await click("Complete 1:1");
     await ready();
     await page.getByText(/1 overdue/).waitFor();
+    await click("What’s overdue?");
+    assert.match(await result.innerText(), /Ask for review/);
+    await click("Dismiss results");
     await click("Share…");
     assert.ok(await button("Copy selected fields").isDisabled());
     await page.getByLabel("Agreed action").check();
@@ -475,6 +525,30 @@ try {
     await click("Stop & return to Coach");
     await ready();
     assert.equal(space.dashboard.routines.prep, "off");
+    await nav("Today");
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await composer.fill("Design signed off");
+    await composer.press("Control+Enter");
+    await result.click();
+    await click("Save & prepare brief");
+    await ready();
+    assert.equal(space.dashboard.people[0].update, "Design signed off");
+    assert.equal(space.dashboard.people[0].source, "manual");
+    assert.equal(space.dashboard.meetings.at(-1).id, fresh.id);
+    await click("Close");
+    await page.reload();
+    await page
+      .locator(".focusCard")
+      .getByText(/Design signed off/)
+      .waitFor();
+    await page
+      .locator(".recentWork")
+      .getByText("Updated Chris’s context")
+      .waitFor();
     revoked = true;
     await page.evaluate(() =>
       document.dispatchEvent(new Event("visibilitychange")),

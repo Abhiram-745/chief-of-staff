@@ -86,3 +86,15 @@ The new database and Edge changes require a coordinated release. Keep Slack inst
 2. Test the three migrations after `20261212111316` in timestamp order. Session guards check confirmed email, live session ID, expiry and AAL2 for users with a verified factor. The next migration validates new dashboard writes. Check compatibility with historical snapshot shapes before applying it. The final migration adds suspension and expands the allowed activity types without rewriting old event rows.
 3. Release the Slack function with its session check for admin operations and the matching frontend. Test enrollment, wrong code, successful second sign-in, cancellation, sign-out of other devices, invite cancellation, suspension and recovery using temporary fixtures. Confirm the protected deployment uses the intended origin. The local browser tests simulate Auth and exercise the database in memory.
 4. Keep live Slack grants, distribution, public launch and customer onboarding on their separate approval paths.
+
+## Today
+
+Search your own workspace by name, role, goal, update or task text. Use “overdue” for late actions or “next 1:1” for the next meeting. The search runs locally. **Log update** opens a person picker and a review form. Confirming replaces the selected person's latest context and opens their next meeting, creating a 30-minute meeting now if they have none scheduled. Existing openings stay intact. The completion percentage covers all saved follow-ups, and recent activity uses the dates of saved updates, completed tasks and meetings.
+
+## Optional InstaBox diagnostic
+
+The [server-only function](supabase/functions/instabox/index.ts) is disabled by default. It is separate from the dashboard, Slack and normal manager routines. Run `node --test tests/instabox.test.js` for simulated lifecycle tests and the local synthetic calculation. Requires Python 3.
+
+Only after approval, use a dedicated, empty free account with a scoped key for `machines:read`, `machines:write` and `machines:delete`. Store `INSTABOX_API_KEY` in London Supabase Edge Functions secrets. Only enable `INSTABOX_SMOKE_ENABLED=true` for the test window. Never set these in Vite or Vercel. Deploy only the instabox function with JWT verification enabled. From a trusted server use an empty POST to `https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/instabox` with the service role bearer and `X-Chief-Job: synthetic-review`. Disable the flag immediately after testing.
+
+The function checks [usage](https://instabox.sh/docs/api-reference/usage/your-storage-use-limits-this-months-cost-and-credit-balance) before creation. It requests one restricted, outbound-blocked Linux sandbox without guest secrets, a 120-second deletion deadline and a five-second fixed calculation using fictional values. Success requires confirmed deletion. For an unconfirmed result, check the dedicated account for a remaining `chief-check-` sandbox before retrying. Unknown status is not proof of deletion. Customer data and general-purpose execution remain out of scope.

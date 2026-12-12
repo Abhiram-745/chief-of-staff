@@ -1,12 +1,5 @@
 import { Security } from "./Security.jsx";
-import {
-  Overview,
-  QuietInbox,
-  Drafts,
-  Digest,
-  Routines,
-  Playbook,
-} from "./Routines.jsx";
+import { Drafts, Digest, Routines, Playbook } from "./Routines.jsx";
 import { nextOccurrence, reviewPlan } from "./routines.js";
 import { recordOutcome, carryForward, shareText } from "./workflow.js";
 import { Account, client, Invite, SlackInbox } from "./Account.jsx";
@@ -19,10 +12,8 @@ import {
   X,
   ChevronRight,
   ArrowRight,
-  CalendarDays,
+  ChevronsUpDown,
   Check,
-  Sparkles,
-  Clock3,
   Pencil,
   RotateCcw,
   Trash2,
@@ -30,6 +21,8 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/geist/index.css";
 import "./style.css";
+import { Today } from "./Today.jsx";
+import "./dashboard.css";
 
 function day(offset = 0) {
   const date = new Date();
@@ -477,6 +470,15 @@ function App({
       <p>Choose an owner and a date together. Check back at the next 1:1.</p>
     </>
   );
+  const slackButton = (
+    <button
+      className="sandbox outline"
+      onClick={() => show(space ? "connect" : "slack")}
+    >
+      <Slack />
+      {space ? "Slack inbox" : "Slack sandbox"}
+    </button>
+  );
   if (sync === "failed")
     return (
       <article>
@@ -506,7 +508,34 @@ function App({
           </span>
           Chief of Staff
         </div>
+        {space ? (
+          <button
+            className="workspace"
+            aria-label="Switch workspace"
+            onClick={switchSpace}
+          >
+            <span>{space.companies.name[0]}</span>
+            <div>
+              <b>{space.companies.name}</b>
+              <small>
+                {space.companies.owner_id === space.manager_id
+                  ? "Company owner"
+                  : "Manager"}
+              </small>
+            </div>
+            <ChevronsUpDown />
+          </button>
+        ) : (
+          <div className="workspace">
+            <span>D</span>
+            <div>
+              <b>Demo workspace</b>
+              <small>Fictional team</small>
+            </div>
+          </div>
+        )}
         <nav>
+          <h4>Workspace</h4>
           {pages.map((name, i) => (
             <button
               key={name}
@@ -530,7 +559,7 @@ function App({
               <button onClick={() => show("security")}>
                 {art("settings")}Security
               </button>
-              <button onClick={switchSpace}>Switch workspace</button>
+
               {space.companies.owner_id === space.manager_id && (
                 <button onClick={() => show("invite")}>Invite manager</button>
               )}
@@ -564,166 +593,56 @@ function App({
         />
       )}
       <main>
-        <header>
-          <button
-            aria-label="Toggle navigation"
-            onClick={() => toggle(!hidden)}
-          >
-            <PanelLeft />
-          </button>
-          <span className="divider" />
-          {page}
-          {sync === "saving" && <small role="status">Saving…</small>}
-          <button
-            className="sandbox outline"
-            onClick={() => show(space ? "connect" : "slack")}
-          >
-            <Slack />
-            {space ? "Slack inbox" : "Slack sandbox"}
-          </button>
-        </header>
-        <article>
+        {page !== "Today" && (
+          <header>
+            <button
+              aria-label="Toggle navigation"
+              onClick={() => toggle(!hidden)}
+            >
+              <PanelLeft />
+            </button>
+            <span className="divider" />
+            {page}
+            {sync === "saving" && <small role="status">Saving…</small>}
+            {slackButton}{" "}
+          </header>
+        )}
+        <article className={page === "Today" ? "dashboard" : undefined}>
           {warning && <p role="alert">{warning}</p>}
           {page === "Today" ? (
-            <>
-              <div className="line intro">
-                <div>
-                  <div className="date">
-                    {today.toLocaleDateString("en-US", {
-                      weekday: "long",
-                      month: "long",
-                      day: "numeric",
-                    })}
-                  </div>
-                  <h1>
-                    Good{" "}
-                    {today.getHours() < 12
-                      ? "morning"
-                      : today.getHours() < 18
-                        ? "afternoon"
-                        : "evening"}
-                    , {manager.split(" ")[0]}
-                  </h1>
-                </div>
-                {pageButton}
-              </div>
-              <Overview
-                future={future}
-                due={due}
-                overdue={overdue}
-                go={go}
-                plan={plan}
-                follow={() => {
-                  setFilter("Open");
-                  go("Follow-ups");
-                }}
-              />
-              {next ? (
-                <section className="hero">
-                  <div className="kicker">
-                    <span />
-                    Next 1:1
-                  </div>
-                  <h2>
-                    {avatar(next.person, 40)}
-                    {people[next.person].name}
-                  </h2>
-                  <div className="meta">
-                    <CalendarDays />
-                    {label(next.date)}, {time(next.start)}
-                    <i />
-                    <Clock3 />
-                    {next.minutes} min
-                  </div>
-                  <button className="blue" onClick={() => prepare(next)}>
-                    <Sparkles />
-                    {next.brief ? "Edit draft" : "Prepare brief"}
-                    <ArrowRight />
-                  </button>
-                </section>
-              ) : (
-                <section className="hero welcome">
-                  <div className="kicker">
-                    <span />
-                    Next 1:1
-                  </div>
-                  <h2>
-                    {people.length
-                      ? "No upcoming 1:1s"
-                      : "Prepare your first 1:1"}
-                  </h2>
-                  <p>
-                    {people.length
-                      ? "Schedule time with a direct report to start a private draft."
-                      : "Add a direct report, then turn an update and a goal into a conversation opening."}
-                  </p>
-                  {upcoming.length > 0 && (
-                    <button
-                      className="blue"
-                      onClick={() => prepare(upcoming[upcoming.length - 1])}
-                    >
-                      Review last 1:1 <ArrowRight />
-                    </button>
-                  )}
-                </section>
-              )}
-              <QuietInbox plan={plan} show={show} />
-              {people.length > 0 && (
-                <div className="quick">
-                  <button onClick={() => show("task", next?.person ?? 0)}>
-                    <Plus />
-                    Add follow-up
-                  </button>
-                  {space && (
-                    <button onClick={() => show("connect")}>
-                      <Slack />
-                      Review Slack saves
-                    </button>
-                  )}
-                </div>
-              )}
-              <div className="line heading">
-                <h2>
-                  Follow-ups <span className="count">{openTasks.length}</span>
-                </h2>
-                <button
-                  onClick={() => {
-                    setFilter("Open");
-                    go("Follow-ups");
-                  }}
-                >
-                  View all <ChevronRight />
-                </button>
-              </div>
-              {due.length > 0 && (
-                <p className={overdue ? "late" : "onTrack"}>
-                  {overdue > 0 && <>{overdue} overdue · </>}
-                  {due.length - overdue} due today
-                </p>
-              )}
-              {openTasks.length ? (
-                taskList(visibleTasks, true)
-              ) : (
-                <p className="empty">
-                  You’re caught up. Add a follow-up or record one after your
-                  next 1:1.
-                </p>
-              )}
-              {people.length > 0 && (
-                <>
-                  <div className="line heading">
-                    <h2>Team updates</h2>
-                    {!space && (
-                      <button onClick={() => show("slack")}>
-                        <Slack />
-                        Open sandbox <ChevronRight />
-                      </button>
-                    )}
-                  </div>
-                  {updates()}
-                </>
-              )}
-            </>
+            <Today
+              {...{
+                manager,
+                space,
+                today,
+                people,
+                tasks,
+                meetings,
+                plan,
+                openTasks,
+                visibleTasks,
+                due,
+                overdue,
+                next,
+                past,
+                go,
+                show,
+                prepare,
+                label,
+                time,
+                avatar,
+                art,
+                taskList,
+                pageButton,
+                sync,
+              }}
+              toggleNav={() => toggle(!hidden)}
+              slack={slackButton}
+              follow={() => {
+                setFilter("Open");
+                go("Follow-ups");
+              }}
+            />
           ) : (
             <>
               <div className="line intro">
@@ -1058,14 +977,17 @@ function App({
                 if (panel.type === "excerpt" || meeting)
                   prepare(
                     target || draft,
-                    panel.type === "excerpt" || panel.slack,
+                    (panel.type === "excerpt" && panel.source !== "manual") ||
+                      panel.slack,
                   );
                 else show("profile", person.id);
               }}
             >
               {profile}
               <label>
-                {space ? "Manager update" : "Slack sandbox excerpt"}
+                {space || panel.source === "manual"
+                  ? "Manager update"
+                  : "Slack sandbox excerpt"}
                 <textarea
                   name="update"
                   maxLength={4000}
@@ -1146,7 +1068,9 @@ function App({
                   )}
                   <div className="source">
                     <b>
-                      {space ? "Team update" : "Slack sandbox · Team update"}
+                      {space || person.source === "manual"
+                        ? "Team update"
+                        : "Slack sandbox · Team update"}
                     </b>
                     <p>{person.update || "No update saved."}</p>
                     <b>Agreed goal</b>

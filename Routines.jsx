@@ -4,43 +4,12 @@ import {
   Check,
   ChevronRight,
   BookOpen,
-  CalendarDays,
   ListChecks,
   LockKeyhole,
-  Repeat2,
   Sparkles,
 } from "lucide-react";
 import { plusDays } from "./routines.js";
 
-export function Overview({ future, due, overdue, go, follow, plan }) {
-  const today = future.filter((m) => m.date === plan.today).length;
-  return (
-    <div className="overview">
-      <button onClick={() => go("1:1s")}>
-        <CalendarDays />
-        <span>
-          <strong>{today}</strong> 1:1s today
-        </span>
-      </button>
-      <button onClick={follow}>
-        <ListChecks />
-        <span>
-          <strong>{due.length}</strong> due by today{" "}
-          {overdue > 0 && <em>{overdue} late</em>}
-        </span>
-      </button>
-      <button onClick={() => go("Routines")}>
-        <Repeat2 />
-        <span>
-          <strong>
-            {[plan.prep, plan.review].filter((m) => m === "Agent").length}
-          </strong>{" "}
-          active routines
-        </span>
-      </button>
-    </div>
-  );
-}
 const definitions = {
   prep: {
     title: "Prepare 1:1s",
