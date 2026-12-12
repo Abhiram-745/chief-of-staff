@@ -16,6 +16,10 @@ Import only this repository on main. The Vite build runs `node scripts/vercel-en
 2. Set the production HTTPS origin as the London Supabase Auth site URL and allow the exact email confirmation redirect. Keep email confirmation on. Test sign-up, confirmation, sign-in, invite acceptance, tenant isolation, reload, sign-out, direct navigation and security headers on the chosen host. Check logs for accidental payloads before onboarding customers.
 3. Run `npm test` and the Vercel build before release. Tests exercise signed fixtures and migrations in an isolated PostgreSQL engine. For local fictional practice without deployment variables, run `npm run dev`. Keep real data out of the demo.
 
+### Production origin handoff
+
+Use the repository root, Node 24, the committed lockfile and the build settings in vercel.json. Set the public URL to `https://yqbpriwuamhopfjpanst.supabase.co` and use the matching London publishable key from Supabase. Leave Slack enable flags off. Use one stable production origin, designated here as `ORIGIN` (HTTPS scheme and hostname only, no trailing slash, path or wildcard). In Supabase Auth → URL Configuration, use that exact origin for Site URL and allow the exact root redirect `ORIGIN/` for email confirmation. The client passes `location.origin`. Do not allow preview wildcards. When Slack is separately approved, use the same origin without a trailing slash as the Supabase function setting `APP_ORIGIN`. The Slack callback stays on Supabase.
+
 ## Slack release gates
 
 Keep the sandbox uninstalled until explicit approval for the three bot scopes. `commands` enables /chief and shortcuts, `chat:write` replies to bot DMs and `im:history` receives messages sent to this bot. No channel history, user tokens or history fetches. Keep public distribution disabled until separately approved. Customer workspaces require Slack distribution eligibility and their own Slack installation approval.
@@ -64,4 +68,4 @@ While Slack installation is paused, sign in, add a direct report and open **Slac
 3. Check the task off or choose **Carry forward** to set a later date. The original agreement stays in the recap. Open the task to check that agreement. **Follow-ups → Open** shows tasks beyond the Today list.
 4. **Share…** starts empty. Select action, owner or due date and review the exact text. **Copy selected fields** writes to the system clipboard. You choose whether and where to paste it.
 
-Company owners can inspect **Slack inbox → Company activity** and disconnect the workspace. Unlinking a personal account affects just that manager. Apply `20261212110000_connection_audit.sql` through the approved migration process before releasing the activity view. It records new events only. See the [dated security checks and release gaps](SECURITY-CHECKLIST.md) for smoke tests and CI.
+Company owners can inspect **Slack inbox → Company activity** and disconnect the workspace. Unlinking a personal account affects just that manager. London recorded the additive activity migration as `20261212111316_connection_audit.sql`. Do not reapply it there. It records new events only. See the [dated security checks and release gaps](SECURITY-CHECKLIST.md) for smoke tests and CI.
