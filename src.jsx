@@ -1,3 +1,13 @@
+import { Security } from "./Security.jsx";
+import {
+  Overview,
+  QuietInbox,
+  Drafts,
+  Digest,
+  Routines,
+  Playbook,
+} from "./Routines.jsx";
+import { nextOccurrence, reviewPlan } from "./routines.js";
 import { recordOutcome, carryForward, shareText } from "./workflow.js";
 import { Account, client, Invite, SlackInbox } from "./Account.jsx";
 import { suggestOpening } from "./supabase/functions/slack/coaching.js";
@@ -114,8 +124,8 @@ const initial = {
   })),
 };
 const key = "chief-demo-v1";
-const pages = ["Today", "People", "1:1s", "Follow-ups", "Playbook"];
-const icons = ["home", "company", "chat", "flag", "library"];
+const pages = ["Today", "People", "1:1s", "Follow-ups", "Routines", "Playbook"];
+const icons = ["home", "company", "chat", "flag", "kanban", "library"];
 function demoAvatar(id, size = 32) {
   return (
     <img
@@ -208,6 +218,7 @@ function App({
   const [search, setSearch] = useState("");
   const [warning, warn] = useState("");
   const { people, tasks, meetings } = data;
+  const plan = reviewPlan(data, today, panel?.type);
   const openTasks = tasks
     .filter((t) => !t.done)
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -234,6 +245,9 @@ function App({
   const next = future[0];
   const person = people[panel?.person];
   const meeting = meetings.find((m) => m.id === panel?.meeting);
+  const agenda = meeting
+    ? openTasks.filter((t) => t.person === meeting.person)
+    : [];
   const task = tasks.find((t) => t.id === panel?.task);
   const recap =
     task?.meetingId &&
@@ -277,8 +291,8 @@ function App({
   function show(type, id, extra = {}) {
     setPanel({ type, person: id, ...extra });
   }
-  function prepare(m, slack = false) {
-    show("brief", m.person, { meeting: m.id, slack });
+  function prepare(m, slack = false, suggestion) {
+    show("brief", m.person, { meeting: m.id, slack, suggestion });
   }
   function personButton(p) {
     return (
@@ -297,8 +311,11 @@ function App({
       form,
       crypto.randomUUID(),
     );
+    const repeat = nextOccurrence(meeting, meetings, new Date());
+    const revised = meetings.map((m) => (m === meeting ? updated : m));
+    if (repeat) revised.push({ ...repeat, id: crypto.randomUUID() });
     save({
-      meetings: meetings.map((m) => (m === meeting ? updated : m)),
+      meetings: revised,
       tasks: [follow, ...tasks],
     });
     setFilter("Open");
@@ -320,7 +337,13 @@ function App({
                 onClick={() =>
                   save({
                     tasks: tasks.map((v) =>
-                      v === t ? { ...t, done: !t.done } : v,
+                      v === t
+                        ? {
+                            ...t,
+                            done: !t.done,
+                            completed: t.done ? undefined : day(),
+                          }
+                        : v,
                     ),
                   })
                 }
@@ -504,6 +527,9 @@ function App({
         <div className="bottom">
           {space ? (
             <>
+              <button onClick={() => show("security")}>
+                {art("settings")}Security
+              </button>
               <button onClick={switchSpace}>Switch workspace</button>
               {space.companies.owner_id === space.manager_id && (
                 <button onClick={() => show("invite")}>Invite manager</button>
@@ -581,6 +607,17 @@ function App({
                 </div>
                 {pageButton}
               </div>
+              <Overview
+                future={future}
+                due={due}
+                overdue={overdue}
+                go={go}
+                plan={plan}
+                follow={() => {
+                  setFilter("Open");
+                  go("Follow-ups");
+                }}
+              />
               {next ? (
                 <section className="hero">
                   <div className="kicker">
@@ -630,6 +667,7 @@ function App({
                   )}
                 </section>
               )}
+              <QuietInbox plan={plan} show={show} />
               {people.length > 0 && (
                 <div className="quick">
                   <button onClick={() => show("task", next?.person ?? 0)}>
@@ -658,8 +696,9 @@ function App({
                 </button>
               </div>
               {due.length > 0 && (
-                <p className="late">
-                  {overdue} overdue · {due.length - overdue} due today
+                <p className={overdue ? "late" : "onTrack"}>
+                  {overdue > 0 && <>{overdue} overdue · </>}
+                  {due.length - overdue} due today
                 </p>
               )}
               {openTasks.length ? (
@@ -689,7 +728,11 @@ function App({
             <>
               <div className="line intro">
                 <h1>{page}</h1>
-                {page === "Follow-ups" && people.length ? (
+                {["Routines", "Playbook"].includes(page) ? (
+                  <small>
+                    {space ? "Private workspace" : "Demo · This browser"}
+                  </small>
+                ) : page === "Follow-ups" && people.length ? (
                   <button className="outline" onClick={() => show("task", 0)}>
                     <Plus />
                     Add follow-up
@@ -777,18 +820,17 @@ function App({
                   )}
                 </>
               )}
+              {page === "Routines" && (
+                <Routines plan={plan} data={data} save={save} show={show} />
+              )}
               {page === "Playbook" && (
-                <section className="lesson">
-                  {art("coffee")}
-                  <h2>Talking through a blocker</h2>
-                  {practice}
-                  <button
-                    className="blue"
-                    onClick={() => (space ? go("People") : show("slack"))}
-                  >
-                    Practise with an update <ArrowRight />
-                  </button>
-                </section>
+                <Playbook
+                  data={data}
+                  save={save}
+                  future={future}
+                  prepare={prepare}
+                  go={go}
+                />
               )}
             </>
           )}
@@ -800,6 +842,9 @@ function App({
           saving={sync === "saving"}
           title={
             {
+              security: "Security & access",
+              drafts: "Private 1:1 prep",
+              digest: "Weekly review",
               add: "Add a direct report",
               invite: "Invite a manager",
               connect: "Slack inbox",
@@ -819,6 +864,20 @@ function App({
           }
           close={close}
         >
+          {panel.type === "security" && space && (
+            <Security
+              client={client}
+              company={space.company_id}
+              owner={space.companies.owner_id === space.manager_id}
+              invite={() => show("invite")}
+            />
+          )}
+          {panel.type === "drafts" && (
+            <Drafts plan={plan} people={people} prepare={prepare} go={go} />
+          )}
+          {panel.type === "digest" && (
+            <Digest plan={plan} people={people} show={show} go={go} />
+          )}
           {panel.type === "add" && (
             <form
               onSubmit={(e) => {
@@ -859,7 +918,9 @@ function App({
               people={people}
               owner={space.companies.owner_id === space.manager_id}
               outcome={slackOutcome}
-              open={(person, excerpt) => show("excerpt", person, { excerpt })}
+              open={(person, excerpt, source) =>
+                show("excerpt", person, { excerpt, source })
+              }
             />
           )}
           {panel.type === "help" && (
@@ -914,6 +975,42 @@ function App({
               <p>{person.goal || "No goal saved."}</p>
               <h3>Latest update</h3>
               <p>{person.update || "No update saved."}</p>
+              {person.update && (
+                <>
+                  <small>
+                    {{
+                      slack: "Reviewed Slack save",
+                      preview: "Manual preview",
+                      manual: "Manager entry",
+                    }[person.source] || "Saved context"}
+                    {person.updated && " · " + label(person.updated)}
+                  </small>
+                  <button
+                    onClick={() => {
+                      if (
+                        !confirm(
+                          "Clear this profile update? Saved drafts, recaps and inbox items stay unchanged.",
+                        )
+                      )
+                        return;
+                      save({
+                        people: people.map((p) =>
+                          p === person
+                            ? {
+                                ...p,
+                                update: "",
+                                source: undefined,
+                                updated: undefined,
+                              }
+                            : p,
+                        ),
+                      });
+                    }}
+                  >
+                    Clear update
+                  </button>
+                </>
+              )}
               <button
                 className="outline"
                 onClick={() => show("edit", person.id)}
@@ -939,6 +1036,9 @@ function App({
                   ...person,
                   goal: form.goal.trim(),
                   update: form.update.trim(),
+                  ...(form.update.trim() !== person.update || panel.source
+                    ? { source: panel.source || "manual", updated: day() }
+                    : {}),
                 };
                 const target =
                   meeting || future.find((m) => m.person === person.id);
@@ -1001,6 +1101,25 @@ function App({
                 {label(meeting.date)}, {time(meeting.start)} · {meeting.minutes}{" "}
                 min
               </p>
+              {!meeting.finished && Number(meeting.repeat) > 0 && (
+                <div className="line">
+                  <small>
+                    {meeting.repeat === "7" ? "Weekly" : "Every two weeks"} ·
+                    local time
+                  </small>
+                  <button
+                    onClick={() =>
+                      save({
+                        meetings: meetings.map((m) =>
+                          m === meeting ? { ...m, repeat: "0" } : m,
+                        ),
+                      })
+                    }
+                  >
+                    Stop repeating
+                  </button>
+                </div>
+              )}
               {meeting.finished ? (
                 <>
                   <h3>Agreed action</h3>
@@ -1044,6 +1163,22 @@ function App({
                       Correct context
                     </button>
                   </div>
+                  {agenda.length > 0 && (
+                    <details className="agenda">
+                      <summary>
+                        Check in on open commitments · {agenda.length}
+                      </summary>
+                      {agenda.map((t) => (
+                        <div key={t.id}>
+                          <p>{t.text}</p>
+                          <small>
+                            {t.owner === "Report" ? person.name : manager} · Due{" "}
+                            {label(t.date)}
+                          </small>
+                        </div>
+                      ))}
+                    </details>
+                  )}
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
@@ -1053,7 +1188,7 @@ function App({
                           m === meeting ? { ...m, brief } : m,
                         ),
                       });
-                      if (e.nativeEvent.submitter.value === "finish")
+                      if (e.nativeEvent.submitter?.value === "finish")
                         show("finish", person.id, {
                           meeting: meeting.id,
                           brief,
@@ -1067,7 +1202,9 @@ function App({
                         name="brief"
                         maxLength={4000}
                         required
-                        defaultValue={meeting.brief || opening(person)}
+                        defaultValue={
+                          meeting.brief || panel.suggestion || opening(person)
+                        }
                       />
                     </label>
                     {meeting.brief && (
@@ -1239,6 +1376,18 @@ function App({
                       ))}
                     </select>
                   </label>
+                  <label>
+                    Repeat
+                    <select name="repeat" defaultValue="0">
+                      <option value="0">Once</option>
+                      <option value="7">Weekly</option>
+                      <option value="14">Every two weeks</option>
+                    </select>
+                  </label>
+                  <p>
+                    Repeating meetings add the next occurrence when you record
+                    an outcome.
+                  </p>
                   <p>
                     {space
                       ? "Private to your dashboard."

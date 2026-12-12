@@ -69,3 +69,20 @@ While Slack installation is paused, sign in, add a direct report and open **Slac
 4. **Share…** starts empty. Select action, owner or due date and review the exact text. **Copy selected fields** writes to the system clipboard. You choose whether and where to paste it.
 
 Company owners can inspect **Slack inbox → Company activity** and disconnect the workspace. Unlinking a personal account affects just that manager. London recorded the additive activity migration as `20261212111316_connection_audit.sql`. Do not reapply it there. It records new events only. See the [dated security checks and release gaps](SECURITY-CHECKLIST.md) for smoke tests and CI.
+
+## Manager workflows
+
+- **Today** opens the meeting list, due actions and routine controls. A brief shows the person's current update, goal and open commitments. Choose weekly or fortnightly when creating a meeting. Recording its outcome creates the next future slot in local time, skipping missed weeks and avoiding duplicate slots. Stop repeating from the brief. There is no calendar sync.
+- **Routines** defaults to Coach. Run a one-time preview or open settings and enable Agent per routine. Agent prepares private suggestions while the dashboard is open. Pause, snooze until tomorrow or return to Coach. The 1:1 preview uses the next 24 hours and skips saved drafts. Weekly review includes overdue actions, today through the following six days, and tasks completed in the past seven days with recorded completion dates. These are template-based previews. No remote worker, model provider, Slack push or background schedule is involved.
+- **Playbook** lets a manager practise feedback, delegation and blocker conversations. Practice progress persists in the manager's dashboard. Wording goes into a brief only after explicit review and save.
+- **People** shows the source and date of newly reviewed updates. Clearing the profile update leaves previously saved drafts, recaps and inbox copies intact.
+- **Security** supports authenticator app enrollment, ending other sessions, and owner-only invitation cancellation and manager suspension. Suspension retains private records and removes Slack pairing. Restoring access does not reconnect Slack. The dashboard checks membership on visibility changes and every minute while visible. Already displayed or copied information cannot be recalled.
+
+### Rollout gates for the security changes
+
+The new database and Edge changes require a coordinated release. Keep Slack installation disabled. Do not switch a live client to this version before testing these steps in an authorized environment.
+
+1. Confirm the project supports TOTP enrollment and verification, and agree on a secure lost-device recovery process before enabling enrollment for customers. Verify that the migration role can read the Supabase Auth session and factor catalog. Existing clients without an MFA screen need an upgrade after enrollment.
+2. Test the three migrations after `20261212111316` in timestamp order. Session guards check confirmed email, live session ID, expiry and AAL2 for users with a verified factor. The next migration validates new dashboard writes. Check compatibility with historical snapshot shapes before applying it. The final migration adds suspension and expands the allowed activity types without rewriting old event rows.
+3. Release the Slack function with its session check for admin operations and the matching frontend. Test enrollment, wrong code, successful second sign-in, cancellation, sign-out of other devices, invite cancellation, suspension and recovery using temporary fixtures. Confirm the protected deployment uses the intended origin. The local browser tests simulate Auth and exercise the database in memory.
+4. Keep live Slack grants, distribution, public launch and customer onboarding on their separate approval paths.

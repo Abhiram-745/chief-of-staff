@@ -1,19 +1,10 @@
-import { PGlite } from "@electric-sql/pglite";
+import { fixtureDatabase } from "./fixture.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
 
 test("tenant isolation, email-bound one-use invites and optimistic locking", async () => {
-  const db = new PGlite();
+  const db = await fixtureDatabase();
   try {
-    await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
- create schema auth;
- create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
- create function auth.uid() returns uuid language sql as 'select current_setting(''request.jwt.claim.sub'')::uuid';
- grant usage on schema auth to authenticated;
- insert into auth.users select gen_random_uuid(),i||'@example.org',now() from generate_series(1,3) i;`);
-    for (const file of readdirSync("supabase/migrations").sort())
-      await db.exec(readFileSync("supabase/migrations/" + file, "utf8"));
     const query = async (sql, params = []) =>
       (await db.query(sql, params)).rows;
     const users = await query("select * from auth.users order by email");
@@ -29,6 +20,43 @@ test("tenant isolation, email-bound one-use invites and optimistic locking", asy
     const [{ code }] = await query(
       "select invite_manager($1,'2@example.org') as code",
       [company],
+    );
+    const pending = () => query("select * from pending_invites($1)", [company]);
+    const [{ expires }] = await pending();
+    await login(2);
+    assert.deepEqual(await pending(), []);
+    const cancel = async (timestamp) =>
+      (
+        await query("select cancel_invite($1,'2@example.org',$2) as ok", [
+          company,
+          timestamp,
+        ])
+      )[0].ok;
+    assert.equal(await cancel(expires), false);
+    await login(0);
+    await db.exec(
+      "reset role; insert into auth.mfa_factors values(auth.uid(),'verified'); set role authenticated",
+    );
+    assert.deepEqual(await query("select * from manager_spaces"), []);
+    for (const sql of [
+      "select save_dashboard($1,0,'{}')",
+      "select invite_manager($1,'a@example.org')",
+      "select start_slack_link($1)",
+      "select admin_activity($1)",
+      "select install_status($1)",
+      "select pending_invites($1)",
+      "select join_company('New','Other',$1)",
+    ]) {
+      await assert.rejects(query(sql, [company]), /Session verification/);
+    }
+    await db.exec("set test.aal='aal2'");
+    assert.equal((await pending()).length, 1);
+    await db.exec(
+      "reset role; update auth.sessions set not_after=now() where user_id=auth.uid(); set role authenticated",
+    );
+    await assert.rejects(pending(), /Session verification/);
+    await db.exec(
+      "reset role; update auth.sessions set not_after=null; set role authenticated",
     );
     const snapshot = { people: [], tasks: [], meetings: [], note: "private" };
     await query("select save_dashboard($1,0,$2)", [company, snapshot]);
@@ -220,6 +248,170 @@ test("tenant isolation, email-bound one-use invites and optimistic locking", asy
     for (const event of events)
       assert.deepEqual(Object.keys(event), ["kind", "occurred_at"]);
     assert.deepEqual(await history(other), []);
+    await query("select invite_manager($1,'2@example.org')", [company]);
+    assert.equal(await cancel(expires), false);
+    await assert.rejects(
+      query("select * from company_invites"),
+      /permission denied/,
+    );
+    assert.equal(
+      (
+        await query(
+          "select cancel_invite($1,recipient,expires) as ok from pending_invites($1)",
+          [company],
+        )
+      )[0].ok,
+      true,
+    );
+    assert.deepEqual(await pending(), []);
+    const person = {
+      id: 0,
+      name: "Casey",
+      role: "Designer",
+      goal: "Ship",
+      update: "Waiting",
+      source: "slack",
+      updated: "2026-12-12",
+    };
+    const meeting = {
+      id: "one",
+      person: 0,
+      date: "2026-12-12",
+      start: "10:30",
+      minutes: 30,
+      repeat: "7",
+    };
+    const task = {
+      id: "t",
+      person: 0,
+      text: "Review",
+      owner: "Report",
+      date: "2026-12-14",
+    };
+    const valid = {
+      people: [person],
+      meetings: [meeting],
+      tasks: [task],
+      routines: { prep: "on", review: "2026-12-14" },
+      lessons: ["blocker"],
+    };
+    const save = (payload) =>
+      query("select save_dashboard($1,1,$2)", [company, payload]);
+    for (const patch of [
+      { people: [{ ...person, name: " " }] },
+      { people: [{ ...person, source: "unknown" }] },
+      { tasks: [{ ...task, person: 1 }] },
+      { tasks: [{ ...task, date: "2026-02-31" }] },
+      { tasks: [{ ...task, notes: "leak" }] },
+      { tasks: [{ ...task, owner: "admin" }] },
+      { tasks: [task, task] },
+      { tasks: [{ ...task, meetingId: "one" }] },
+      { meetings: [{ ...meeting, start: "25:00" }] },
+      { meetings: [{ ...meeting, minutes: 999 }] },
+      { meetings: [{ ...meeting, repeat: "1" }] },
+      { meetings: [{ ...meeting, finished: true }] },
+      { routines: { prep: "send" } },
+      { lessons: ["invalid"] },
+      { admin: true },
+    ])
+      await assert.rejects(save({ ...valid, ...patch }), /Invalid/);
+    await save(valid);
+    await query("select save_dashboard($1,2,$2)", [
+      company,
+      {
+        ...valid,
+        meetings: [
+          {
+            ...meeting,
+            finished: true,
+            brief: "How can I help?",
+            notes: "Private",
+            owner: "Report",
+            agreement: "Review",
+            dateAgreed: task.date,
+          },
+        ],
+        tasks: [
+          { ...task, meetingId: "one", done: true, completed: task.date },
+        ],
+      },
+    ]);
+    const members = () => query("select * from company_access($1)", [company]);
+    const access = async (i, paused) =>
+      (
+        await query("select change_access($1,$2,$3) as ok", [
+          company,
+          users[i].id,
+          paused,
+        ])
+      )[0].ok;
+    assert.deepEqual(await members(), [
+      { member: users[1].id, display_name: "Lee", paused: false },
+    ]);
+    assert.equal(await access(0, true), false);
+    assert.equal(await access(2, true), false);
+    await db.exec("set role service_role");
+    await manage("start", 0, company, "new");
+    await manage("consume", 0, company, "new");
+    await manage("install", 0, company, "new", "T1");
+    await db.exec("set role authenticated");
+    await login(1);
+    const [{ token }] = await query("select start_slack_link($1) as token", [
+      company,
+    ]);
+    await db.exec("set role service_role");
+    assert.equal((await query(command, ["link", token]))[0].ok, true);
+    assert.equal(
+      (await query(command, ["save", "private excerpt"]))[0].ok,
+      true,
+    );
+    await db.exec("set role authenticated");
+    assert.deepEqual(await members(), []);
+    assert.equal(await access(0, true), false);
+    await login(0);
+    assert.equal(await access(1, true), true);
+    assert.equal(await access(1, true), false);
+    await login(1);
+    assert.deepEqual(await query("select * from manager_spaces"), []);
+    assert.deepEqual(await query("select * from companies"), []);
+    assert.deepEqual(await query("select * from slack_inbox"), []);
+    assert.equal(await access(1, false), false);
+    await assert.rejects(
+      query("select save_dashboard($1,1,$2)", [company, snapshot]),
+      /access revoked/,
+    );
+    await assert.rejects(
+      query("select start_slack_link($1)", [company]),
+      /Installation required/,
+    );
+    await db.exec("set role service_role");
+    assert.equal(await route("T1"), null);
+    await db.exec("set role authenticated");
+    await login(0);
+    assert.equal(await access(1, false), true);
+    assert.deepEqual(
+      (await history(company)).slice(0, 2).map((e) => e.kind),
+      ["access_restored", "access_paused"],
+    );
+    await login(1);
+    assert.equal(
+      (await query("select * from manager_spaces"))[0].dashboard.note,
+      "manager only",
+    );
+    assert.equal(
+      (await query("select * from slack_inbox"))[0].excerpt,
+      "private excerpt",
+    );
+    assert.deepEqual(await query("select actor from slack_links"), []);
+    await db.exec(
+      "reset role; delete from auth.sessions where user_id=auth.uid(); set role authenticated",
+    );
+    assert.deepEqual(await query("select * from manager_spaces"), []);
+    assert.deepEqual(await query("select * from slack_inbox"), []);
+    await assert.rejects(
+      query("select * from company_access($1)", [company]),
+      /Session verification/,
+    );
     await db.exec("set role anon");
     await assert.rejects(history(company), /permission denied/);
     await assert.rejects(

@@ -1,3 +1,4 @@
+import { SessionGate } from "./Security.jsx";
 import React, { useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 
@@ -72,7 +73,12 @@ function SignIn({ demo }) {
                 options: { emailRedirectTo: location.origin },
               })
             : await client.auth.signInWithPassword(fields);
-          if (error) throw error;
+          if (error)
+            throw Error(
+              signup
+                ? "Couldn’t register. Check your email and password and try again."
+                : "Sign-in failed. Check your email, password and confirmation status.",
+            );
           return signup
             ? "Check your email to confirm your account, then sign in here."
             : "";
@@ -111,7 +117,10 @@ export function Invite({ company }) {
           target: company,
           recipient,
         });
-        if (error) throw error;
+        if (error)
+          throw Error(
+            "Couldn’t create an invitation. Check your email entry and access.",
+          );
         setCode(data);
       }}
     >
@@ -146,7 +155,12 @@ export function Account({ Dashboard }) {
   }, []);
   if (!client || demo)
     return <Dashboard exitDemo={client ? () => setDemo(false) : null} />;
-  if (user) return <Workspaces key={user} user={user} Dashboard={Dashboard} />;
+  if (user)
+    return (
+      <SessionGate key={user} client={client} user={user} Shell={Shell}>
+        <Workspaces user={user} Dashboard={Dashboard} />
+      </SessionGate>
+    );
   return (
     <Shell>
       {user === undefined ? "Loading…" : <SignIn demo={() => setDemo(true)} />}
@@ -224,6 +238,30 @@ function Workspaces({ user, Dashboard }) {
     }
     resume();
   }, []);
+  // RLS is authoritative. Remove a cached dashboard after access is withdrawn.
+  useEffect(() => {
+    if (!selected) return;
+    let live = true,
+      checking = false;
+    async function check() {
+      if (document.hidden || checking) return;
+      checking = true;
+      const { data, error } = await client
+        .from("manager_spaces")
+        .select("company_id")
+        .eq("manager_id", user)
+        .eq("company_id", selected);
+      checking = false;
+      if (live && !error && data.length === 0) load(null);
+    }
+    const tick = setInterval(check, 60000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      live = false;
+      clearInterval(tick);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [selected, user]);
   const current = spaces?.find((s) => s.company_id === selected);
   if (current)
     return (
@@ -479,8 +517,8 @@ export function SlackInbox({
               <details>
                 <summary>Company activity</summary>
                 <small>
-                  Workspace connections and invitations only. Personal links and
-                  coaching notes are private.
+                  Workspace connections, access changes and invitations only.
+                  Personal links and coaching notes are private.
                 </small>
                 {activity === null ? (
                   <p>Activity unavailable. Refresh to retry.</p>
@@ -495,6 +533,9 @@ export function SlackInbox({
                               disconnect_requested: "Disconnect requested",
                               disconnected: "Slack disconnected",
                               invite_issued: "Manager invite issued",
+                              invite_cancelled: "Manager invite cancelled",
+                              access_paused: "Manager access suspended",
+                              access_restored: "Manager access restored",
                             }[kind]
                           }
                         </span>
@@ -619,7 +660,11 @@ export function SlackInbox({
             className="lesson"
             onSubmit={(e) => {
               e.preventDefault();
-              open(Number(e.target.elements.person.value), item.excerpt);
+              open(
+                Number(e.target.elements.person.value),
+                item.excerpt,
+                item.id === "preview" ? "preview" : "slack",
+              );
             }}
           >
             {item.id === "preview" && <small>Manual preview · Unsaved</small>}

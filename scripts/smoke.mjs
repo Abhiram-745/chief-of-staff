@@ -1,4 +1,5 @@
 // Only intercepted browser requests. No Supabase project or Slack account needed.
+import { fixtureDatabase } from "../tests/fixture.js";
 import { chromium } from "playwright-core";
 import { build } from "vite";
 import assert from "node:assert/strict";
@@ -85,6 +86,7 @@ for (const [id, text] of [
   assert.equal(res.status, 200);
 }
 assert.deepEqual(inbox, [{ id: "E2", excerpt: "Waiting on design" }]);
+const db = await fixtureDatabase();
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || "/usr/bin/chromium",
 });
@@ -95,11 +97,17 @@ try {
       serviceWorkers: "block",
     });
     const page = await context.newPage();
-    page.setDefaultTimeout(5000);
+    page.setDefaultTimeout(10000);
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.name));
     const user = { id: crypto.randomUUID(), email: "manager@example.org" };
-    const company = crypto.randomUUID();
+    // Route actual browser snapshots through the migrated PostgreSQL RPC.
+    await db.exec(
+      "reset role; select set_config('request.jwt.claim.sub',(select id::text from auth.users order by email limit 1),false); set role authenticated",
+    );
+    const company = (
+      await db.query("select join_company('Morgan','Smoke') as id")
+    ).rows[0].id;
     const owner = width === 1280;
     const space = {
       company_id: company,
@@ -119,6 +127,30 @@ try {
       revision: 0,
     };
     let installed = true;
+    let pending = [
+      { recipient: "invitee@example.org", expires: "2026-12-20T00:00:00Z" },
+    ];
+    let verified = false,
+      assured = false;
+    const factor = {
+      factor_type: "totp",
+      id: crypto.randomUUID(),
+      status: "verified",
+    };
+    const session = () => ({
+      access_token: "fixture",
+      refresh_token: "fixture",
+      expires_in: 3600,
+      token_type: "bearer",
+      user,
+    });
+    let workspaceReads = 0,
+      revoked = false;
+    const colleague = {
+      member: crypto.randomUUID(),
+      display_name: "Lee",
+      paused: false,
+    };
     await page.route("**/*", async (route) => {
       const request = route.request();
       const url = new URL(request.url());
@@ -147,17 +179,52 @@ try {
       if (url.origin === api) {
         switch (path) {
           case "/auth/v1/token":
-            return reply({
-              access_token: "fixture",
-              refresh_token: "fixture",
-              expires_in: 3600,
-              token_type: "bearer",
-              user,
-            });
+            return reply(session());
           case "/auth/v1/user":
-            return reply(user);
+            return reply({ ...user, factors: verified ? [factor] : [] });
+          case "/auth/v1/factors":
+            return reply({
+              id: factor.id,
+              type: "totp",
+              totp: { qr_code: '<svg xmlns="http://www.w3.org/2000/svg"/>' },
+            });
+          case "/auth/v1/factors/" + factor.id + "/challenge":
+            return reply({ id: crypto.randomUUID() });
+          case "/auth/v1/factors/" + factor.id + "/verify":
+            if (request.postDataJSON().code !== "111111")
+              return route.fulfill({
+                status: 400,
+                json: { message: "invalid fixture" },
+                headers: { "Access-Control-Allow-Origin": origin },
+              });
+            verified = assured = true;
+            return reply(session());
+          case "/rest/v1/rpc/session_ready":
+            return reply(!verified || assured);
+          case "/rest/v1/rpc/company_access":
+            if (owner) return reply([colleague]);
+            break;
+          case "/rest/v1/rpc/change_access":
+            if (owner && request.postDataJSON().member === colleague.member) {
+              colleague.paused = request.postDataJSON().paused;
+              return reply(true);
+            }
+            break;
+          case "/rest/v1/rpc/pending_invites":
+            if (owner) return reply(pending);
+            break;
+          case "/rest/v1/rpc/cancel_invite":
+            if (
+              owner &&
+              request.postDataJSON().recipient === pending[0]?.recipient
+            ) {
+              pending = [];
+              return reply(true);
+            }
+            break;
           case "/rest/v1/manager_spaces":
-            return reply([space]);
+            workspaceReads++;
+            return reply(revoked ? [] : [space]);
           case "/rest/v1/slack_links":
             return reply(installed ? [{ actor: "U1" }] : []);
           case "/rest/v1/slack_inbox":
@@ -179,8 +246,28 @@ try {
           case "/rest/v1/rpc/save_dashboard": {
             const { target, expected, payload } = request.postDataJSON();
             if (target !== company || expected !== space.revision) break;
-            space.dashboard = payload;
-            return reply(++space.revision);
+            try {
+              await db.query("select save_dashboard($1,$2,$3)", [
+                target,
+                expected,
+                payload,
+              ]);
+              const {
+                rows: [stored],
+              } = await db.query(
+                "select dashboard,revision from manager_spaces where company_id=$1",
+                [target],
+              );
+              space.dashboard = stored.dashboard;
+              space.revision = Number(stored.revision);
+              return reply(space.revision);
+            } catch (e) {
+              errors.push("Dashboard save failed");
+              return route.fulfill({
+                status: 400,
+                json: { message: "Save failed" },
+              });
+            }
           }
         }
       }
@@ -274,10 +361,131 @@ try {
       await click("Close");
       assert.equal(space.revision, revision);
     }
+    const nav = async (name) => {
+      if (width < 920 && !(await page.locator("aside").isVisible()))
+        await click("Toggle navigation");
+      await page
+        .locator("aside")
+        .getByRole("button", { name, exact: true })
+        .click();
+    };
+    await nav("Security");
+    await button("Set up authenticator").waitFor();
+    if (owner) {
+      page.once("dialog", (d) => d.accept());
+      await click("Suspend");
+      await button("Restore").waitFor();
+      assert.equal(colleague.paused, true);
+      page.once("dialog", (d) => d.accept());
+      await click("Restore");
+      await button("Suspend").waitFor();
+      assert.equal(colleague.paused, false);
+      page.once("dialog", (d) => d.accept());
+      await click("Cancel invite");
+      await page.getByText("No outstanding manager invitations.").waitFor();
+      assert.equal(pending.length, 0);
+    } else assert.equal(await button("Cancel invite").count(), 0);
+    await click("Set up authenticator");
+    await page.getByLabel("Authenticator code").fill("111111");
+    await click("Verify code");
+    await page.getByText(/Authenticator enabled/).waitFor();
+    const before = workspaceReads;
+    assured = false;
+    await page.reload();
+    await page.getByLabel("Authenticator code").fill("222222");
+    await click("Verify code");
+    await page.getByText(/Couldn’t verify. Try/).waitFor();
+    assert.equal(workspaceReads, before);
+    await page.getByLabel("Authenticator code").fill("111111");
+    await click("Verify code");
+    await ready();
+    await click("New 1:1");
+    const tomorrow = new Date(Date.now() + 3600000);
+    const local = await page.evaluate((ms) => {
+      const d = new Date(ms);
+      return [
+        d.getFullYear() +
+          "-" +
+          String(d.getMonth() + 1).padStart(2, "0") +
+          "-" +
+          String(d.getDate()).padStart(2, "0"),
+        d.toTimeString().slice(0, 5),
+      ];
+    }, tomorrow.getTime());
+    await page.locator("[name=date]").fill(local[0]);
+    await page.locator("[name=start]").fill(local[1]);
+    await page.locator("[name=repeat]").selectOption("7");
+    await click("Create & prepare");
+    await ready();
+    await click("Close");
+    await nav("Routines");
+    const card = page.locator(".routineCard").first();
+    await card.locator("summary").click();
+    await click("Enable Agent");
+    await ready();
+    await click("Snooze until tomorrow");
+    await ready();
+    await page.getByText("Snoozed", { exact: true }).waitFor();
+    await click("Resume");
+    await ready();
+    await click("Pause");
+    await ready();
+    assert.equal(space.dashboard.routines.prep, "paused");
+    await click("Resume");
+    await ready();
+    await nav("Today");
+    await page.getByText("Review 1:1 prep").click();
+    await click("Review opening");
+    await click("Save draft");
+    await ready();
+    assert.equal(await page.getByText("Review 1:1 prep").count(), 0);
+    await click("Edit draft");
+    await click("Record outcome");
+    await page.locator("[name=text]").fill("Recurring meeting action");
+    await click("Complete 1:1");
+    await ready();
+    const fresh = space.dashboard.meetings.at(-1);
+    assert.equal(fresh.repeat, "7");
+    assert.ok(!fresh.notes && !fresh.brief && !fresh.finished);
+    await nav("Playbook");
+    await click("Give difficult feedback");
+    await click("Use example");
+    await click("Mark practised");
+    await ready();
+    await page.locator(".practiceGrid select").selectOption(fresh.id);
+    await click("Review in brief");
+    await page.getByText(/Check in on open commitments/).waitFor();
+    assert.match(
+      await page.locator("[name=brief]").inputValue(),
+      /moved twice/,
+    );
+    await click("Save draft");
+    await ready();
+    assert.deepEqual(space.dashboard.lessons, ["feedback"]);
+    await nav("Routines");
+    await button("Run now").last().click();
+    await page.getByText("Recurring meeting action").waitFor();
+    await click("Close");
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await card.locator("summary").click();
+    await click("Stop & return to Coach");
+    await ready();
+    assert.equal(space.dashboard.routines.prep, "off");
+    revoked = true;
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("visibilitychange")),
+    );
+    await page.getByText("Set up your workspace").waitFor();
+    assert.equal(await page.locator(".app").count(), 0);
     assert.deepEqual(errors, []);
     await context.close();
     console.log(width, "workflow passed");
   }
 } finally {
   await browser.close();
+  await db.close();
 }

@@ -38,7 +38,20 @@ async function user(Authorization: string) {
   });
   if (!response.ok) return null;
   const record = await response.json();
-  return record.email_confirmed_at ? record.id : null;
+  if (!record.email_confirmed_at) return null;
+  // The privileged RPC uses a service credential, so first check the user's own
+  // session and assurance level with the original authorization header.
+  const session = await fetch(url + "/rest/v1/rpc/session_ready", {
+    method: "POST",
+    headers: {
+      Authorization,
+      apikey: env("SUPABASE_ANON_KEY"),
+      "Content-Type": "application/json",
+    },
+    body: "{}",
+    signal: AbortSignal.timeout(4000),
+  });
+  return session.ok && (await session.json()) === true ? record.id : null;
 }
 async function slack(
   method: string,
