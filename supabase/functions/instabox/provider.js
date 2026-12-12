@@ -134,6 +134,31 @@ async function sameBearer(header, secret) {
   return diff === 0;
 }
 
+// The gateway can exchange server keys for a different bearer. Verify the
+// forwarded token as the caller, never as the function's own service role.
+async function isOperator(header, env, send) {
+  if (await sameBearer(header, env("SUPABASE_SERVICE_ROLE_KEY"))) return true;
+  const url = env("SUPABASE_URL");
+  const anon = env("SUPABASE_ANON_KEY");
+  if (!url || !anon || !header?.startsWith("Bearer ")) return false;
+  try {
+    const response = await send(url + "/rest/v1/rpc/instabox_operator", {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(4000),
+      headers: {
+        authorization: header,
+        apikey: anon,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+    return response.ok && (await response.json()) === true;
+  } catch {
+    return false;
+  }
+}
+
 export async function diagnosticHandler(req, env, send = fetch) {
   const reply = (status, result) =>
     Response.json(
@@ -143,10 +168,7 @@ export async function diagnosticHandler(req, env, send = fetch) {
   if (
     req.method !== "POST" ||
     req.headers.has("origin") ||
-    !(await sameBearer(
-      req.headers.get("authorization"),
-      env("SUPABASE_SERVICE_ROLE_KEY"),
-    ))
+    !(await isOperator(req.headers.get("authorization"), env, send))
   )
     return reply(403, "forbidden");
   if (

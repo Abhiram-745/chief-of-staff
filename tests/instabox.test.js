@@ -181,3 +181,33 @@ test("service role, explicit job, no user input and opt-in are all required", as
   assert.equal((await call({ body: "" })).status, 409);
   assert.equal(calls, 1);
 });
+test("gateway exchanges require a service-only RPC under the original caller", async () => {
+  const url = "https://fixture.invalid";
+  const env = (name) =>
+    ({
+      SUPABASE_URL: url,
+      SUPABASE_ANON_KEY: "public",
+      SUPABASE_SERVICE_ROLE_KEY: "internal",
+    })[name];
+  const req = new Request(url + "/instabox", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer forwarded",
+      "x-chief-job": "synthetic-review",
+    },
+  });
+  for (const [status, value, expected] of [
+    [403, true, 403],
+    [200, false, 403],
+    [200, "true", 403],
+    [200, true, 409],
+  ]) {
+    const r = await diagnosticHandler(req, env, async (path, params) => {
+      assert.equal(path, url + "/rest/v1/rpc/instabox_operator");
+      assert.equal(params.headers.authorization, "Bearer forwarded");
+      assert.equal(params.headers.apikey, "public");
+      return Response.json(value, { status });
+    });
+    assert.equal(r.status, expected);
+  }
+});
