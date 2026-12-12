@@ -7,8 +7,10 @@ import {
   Send,
   Plus,
   X,
-  Search,
 } from "lucide-react";
+import { art } from "./Artwork.jsx";
+import { installWaveInteractions } from "./waveInteractions.js";
+import { plusDays } from "./routines.js";
 import { QuietInbox } from "./Routines.jsx";
 
 function Composer({ people, openTasks, today, show, prep, next, label, time }) {
@@ -59,135 +61,165 @@ function Composer({ people, openTasks, today, show, prep, next, label, time }) {
   };
   return (
     <>
-      <form
-        className="composer"
-        onSubmit={(e) => {
-          e.preventDefault();
-          search(text);
-        }}
-      >
-        <div>
-          <Search />
-          <input
-            spellCheck={false}
-            aria-label="Search your workspace or write an update"
-            placeholder="Search your team, or write an update"
-            autoComplete="off"
-            maxLength={4000}
-            value={input}
-            onChange={(e) => {
-              setInput(e.target.value);
-              setMode("");
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-                e.preventDefault();
-                if (text) log();
-              }
-            }}
-          />
-        </div>
-        <div className="composeActions">
-          <span>Enter to search · Ctrl / ⌘ Enter to log</span>
-          <button
-            type="button"
-            className="outline"
-            disabled={!text}
-            onClick={log}
-          >
-            <Check />
-            Log update
-          </button>
-          <button className="blue" disabled={!text}>
-            Search <Send />
-          </button>
-        </div>
-      </form>
-      <div className="suggestions">
-        <button onClick={prep}>
-          {next ? "Prepare my next 1:1" : "Plan a 1:1"}
-        </button>
-        <button
-          onClick={() => {
-            setInput("overdue");
-            search("overdue");
+      <section className="dsh-ask" aria-label="Search or log an update">
+        <form
+          className="dsh-ask-shell"
+          onSubmit={(e) => {
+            e.preventDefault();
+            search(text);
           }}
         >
-          What’s overdue?
-        </button>
-        <button onClick={() => show("digest")}>Weekly review</button>
-      </div>
-      {mode && (
-        <div className="answers" aria-live="polite">
-          <div className="line">
-            <b>
-              {mode === "log"
-                ? "Choose a person to review the update"
-                : late
-                  ? "Overdue follow-ups"
-                  : due
-                    ? "Due by today"
-                    : "Workspace results"}
-            </b>
-            <button aria-label="Dismiss results" onClick={() => setMode("")}>
-              <X />
-            </button>
-          </div>
-          {mode === "search" && (
-            <>
-              {meeting && (
-                <button className="row" onClick={prep}>
-                  {next
-                    ? people[next.person].name +
-                      " · " +
-                      label(next.date) +
-                      " at " +
-                      time(next.start)
-                    : "Plan a 1:1"}
-                  <ArrowRight />
-                </button>
-              )}
-              {tasks.map((t) => (
-                <button
-                  className="row"
-                  key={t.id}
-                  onClick={() => show("task", t.person, { task: t.id })}
-                >
-                  <span>
-                    {t.text}
-                    <small>
-                      {people[t.person].name} · {label(t.date)}
-                    </small>
-                  </span>
-                  <ChevronRight />
-                </button>
-              ))}
-              {!tasks.length && !meeting && !results.length && (
-                <p>
-                  {late || due
-                    ? "You’re all caught up."
-                    : "No matches. Try a name, a task, or “next 1:1”."}
-                </p>
-              )}
-            </>
-          )}
-          {results.map((p) => (
-            <button
-              key={p.id}
-              className="row"
-              onClick={() =>
-                mode === "log" ? openUpdate(p) : show("profile", p.id)
-              }
-            >
-              <span>
-                {p.name}
-                <small>{p.role}</small>
+          <div className="dsh-ask-core">
+            <div className="dsh-ask-row">
+              <span className="dsh-ask-face">{art("spark")}</span>
+              <textarea
+                rows={1}
+                spellCheck={false}
+                aria-label="Search your workspace or write an update"
+                placeholder="Search your team, or tell me what happened"
+                autoComplete="off"
+                maxLength={4000}
+                value={input}
+                onChange={(e) => {
+                  setInput(e.target.value);
+                  setMode("");
+                }}
+                onKeyDown={(e) => {
+                  if (
+                    e.key !== "Enter" ||
+                    e.shiftKey ||
+                    e.nativeEvent.isComposing
+                  )
+                    return;
+                  e.preventDefault();
+                  if (text) e.metaKey || e.ctrlKey ? log() : search(text);
+                }}
+              />
+            </div>
+            <div className="dsh-ask-foot">
+              <span className="dsh-ask-hint">
+                <kbd>Enter</kbd> to search ·{" "}
+                <kbd>
+                  {navigator.platform.includes("Mac") ? "⌘" : "Ctrl"} Enter
+                </kbd>{" "}
+                to log an update
               </span>
-              <ChevronRight />
-            </button>
-          ))}
+              <div className="dsh-ask-actions">
+                <button
+                  type="button"
+                  className="dsh-btn dsh-btn-quiet dsh-btn-sm"
+                  disabled={!text}
+                  onClick={log}
+                >
+                  <Check />
+                  Log update
+                </button>
+                <button
+                  className="dsh-btn dsh-btn-ink dsh-btn-sm"
+                  disabled={!text}
+                >
+                  Search{" "}
+                  <span className="dsh-btn-orb">
+                    <Send />
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </form>
+        <div className="dsh-chips">
+          <button className="dsh-chip" onClick={prep}>
+            <span>
+              {next
+                ? "Help me prepare for " + people[next.person].name + "’s 1:1"
+                : "Plan a 1:1"}
+            </span>
+          </button>
+          <button
+            className="dsh-chip"
+            onClick={() => {
+              setInput("overdue");
+              search("overdue");
+            }}
+          >
+            <span>What’s overdue?</span>
+          </button>
+          <button className="dsh-chip" onClick={() => show("digest")}>
+            <span>Review my week</span>
+          </button>
         </div>
-      )}
+        {mode && (
+          <div className="answers dsh-ask-result" aria-live="polite">
+            <div className="line">
+              <b>
+                {mode === "log"
+                  ? "Choose a person to review the update"
+                  : late
+                    ? "Overdue follow-ups"
+                    : due
+                      ? "Due by today"
+                      : "Workspace results"}
+              </b>
+              <button aria-label="Dismiss results" onClick={() => setMode("")}>
+                <X />
+              </button>
+            </div>
+            {mode === "search" && (
+              <>
+                {meeting && (
+                  <button className="row" onClick={prep}>
+                    {next
+                      ? people[next.person].name +
+                        " · " +
+                        label(next.date) +
+                        " at " +
+                        time(next.start)
+                      : "Plan a 1:1"}
+                    <ArrowRight />
+                  </button>
+                )}
+                {tasks.map((t) => (
+                  <button
+                    className="row"
+                    key={t.id}
+                    onClick={() => show("task", t.person, { task: t.id })}
+                  >
+                    <span>
+                      {t.text}
+                      <small>
+                        {people[t.person].name} · {label(t.date)}
+                      </small>
+                    </span>
+                    <ChevronRight />
+                  </button>
+                ))}
+                {!tasks.length && !meeting && !results.length && (
+                  <p>
+                    {late || due
+                      ? "You’re all caught up."
+                      : "No matches. Try a name, a task, or “next 1:1”."}
+                  </p>
+                )}
+              </>
+            )}
+            {results.map((p) => (
+              <button
+                key={p.id}
+                className="row"
+                onClick={() =>
+                  mode === "log" ? openUpdate(p) : show("profile", p.id)
+                }
+              >
+                <span>
+                  {p.name}
+                  <small>{p.role}</small>
+                </span>
+                <ChevronRight />
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
     </>
   );
 }
@@ -212,12 +244,10 @@ export function Today({
   label,
   time,
   avatar,
-  art,
   taskList,
-  pageButton,
   follow,
   toggleNav,
-  slack,
+  collapsed,
   sync,
 }) {
   const company = space?.companies.name || "Demo";
@@ -269,22 +299,58 @@ export function Today({
         ],
       ]
     : [];
+  const active = [plan.prep, plan.review].filter(
+    (mode) => mode === "Agent",
+  ).length;
   const shortcuts = [
     [
+      "F",
+      "mission",
       "flag",
       "Add follow-up",
-      "Choose an owner and due date",
+      openTasks[0]?.text || "Choose an owner and due date",
+      openTasks.length + " open",
       () => (people.length ? show("task", next?.person ?? 0) : show("add")),
     ],
-    ["kanban", "Routines", "Manage prep and reviews", () => go("Routines")],
-    ["library", "Playbook", "Practice a conversation", () => go("Playbook")],
     [
-      "clock",
-      "Review my week",
-      "Look back and plan ahead",
+      "R",
+      "canvas",
+      "grid",
+      "Routines",
+      "Prepare 1:1s and review commitments",
+      active + " active",
+      () => go("Routines"),
+    ],
+    [
+      "P",
+      "library",
+      "library",
+      "Playbook",
+      "Practise a difficult conversation",
+      null,
+      () => go("Playbook"),
+    ],
+    [
+      "W",
+      "review",
+      "calendar",
+      "Weekly review",
+      "Look back at progress and plan ahead",
+      null,
       () => show("digest"),
     ],
   ];
+  const slackTitle = space ? "Slack inbox" : "Slack sandbox";
+  React.useEffect(installWaveInteractions, []);
+  const week = Array.from({ length: 7 }, (_, i) => {
+    const date = plusDays(plan.today, i);
+    const scheduled = tasks.filter((t) => t.date === date);
+    const complete = scheduled.filter((t) => t.done).length;
+    const day = new Date(date + "T12:00").toLocaleDateString("en-US", {
+      weekday: "short",
+    });
+    return { day, total: scheduled.length, complete };
+  });
   const activity = [
     ...people
       .filter((p) => p.updated && p.update)
@@ -312,17 +378,38 @@ export function Today({
     .slice(0, 6);
   return (
     <>
-      <section className="banner">
-        <div className="crumbs">
-          <button aria-label="Toggle navigation" onClick={toggleNav}>
+      <section
+        data-wave-surface
+        className="dsh-hero sky-card dsh-rise"
+        aria-label="Today"
+      >
+        <div className="dsh-hero-top">
+          <button
+            className={"navTrigger" + (collapsed ? " expanded" : "")}
+            aria-label="Toggle navigation"
+            onClick={toggleNav}
+          >
             <PanelLeft />
           </button>
-          <b>{company}</b>
-          <span> / </span> Today <span className="longDate">· {date}</span>
+          <span className="dsh-eyebrow">
+            <b>{company}</b>
+            <span aria-hidden>/</span>Today
+            <em className="dsh-eyebrow-date">
+              <span aria-hidden>·</span> {date}
+            </em>
+          </span>
           {sync === "saving" && <span role="status">Saving…</span>}
-          {slack}
+          <button
+            type="button"
+            className="dsh-hero-icon dsh-focus"
+            aria-label={slackTitle}
+            title={slackTitle}
+            onClick={() => show(space ? "connect" : "slack")}
+          >
+            {art("chat")}
+          </button>
         </div>
-        <h1>
+        <h1 className="dsh-hero-title">
           Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"},{" "}
           {manager.split(" ")[0]}.<span>{summary}</span>
         </h1>
@@ -332,169 +419,339 @@ export function Today({
         />
       </section>
       <QuietInbox plan={plan} show={show} />
-      <div className="todayGrid">
-        <section className="paper focusCard">
-          <div className="line">
-            <div className="paperTitle">
-              {art("chat")}
-              <div>
-                <b>Do this next</b>
-                <small>
-                  {next
-                    ? label(next.date) +
-                      " · " +
-                      time(next.start) +
-                      " · " +
-                      next.minutes +
-                      " min"
-                    : "Team setup"}
-                </small>
-              </div>
-            </div>
-            <button onClick={() => go("1:1s")}>
-              All 1:1s <ArrowRight />
-            </button>
-          </div>
-          <h2>
-            {next
-              ? "Prepare for " + person.name + "’s 1:1"
-              : people.length
-                ? "Schedule your next 1:1"
-                : "Add your first direct report"}
-          </h2>
-          <p>
-            {next
-              ? person.update
-                ? "“" + person.update + "”"
-                : "Add an update to start a private conversation draft."
-              : people.length
-                ? "Choose a time to check in on a goal and agree on the next step."
-                : "Add someone you manage to plan private 1:1s and keep track of commitments."}
-          </p>
-          {next && (
-            <div className="prepSteps">
-              <div className="line">
-                <b>Meeting prep</b>
-                <b>{steps.filter(([value]) => value).length} / 3</b>
-              </div>
-              {steps.map(([value, title, action, open]) => (
-                <button key={title} onClick={open}>
-                  <span>{value && <Check />}</span>
-                  {value ? title : action}
-                  <ChevronRight />
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="paperActions">
-            {next && (
-              <button className="blue" onClick={prep}>
-                {next.brief ? "Edit draft" : "Prepare brief"} <ArrowRight />
-              </button>
-            )}
-            {!next && past.length > 0 && (
-              <button className="blue" onClick={() => prepare(past.at(-1))}>
-                Review last 1:1
-              </button>
-            )}
-            {pageButton}
-          </div>
-        </section>
-        <section className="paper stats">
-          <div className="line">
-            <div className="paperTitle">{art("document")}Follow-through</div>
-            <button onClick={follow}>
-              View all <ArrowRight />
-            </button>
-          </div>
-          <h2>Follow-ups completed</h2>
-          <div className="number">
-            {percent}
-            <span>%</span>
-          </div>
-          <progress
-            aria-label="Follow-ups completed"
-            value={done}
-            max={tasks.length || 1}
-          />
-          <div className="tally">
-            {[
-              ["Total", tasks.length],
-              ["Open", openTasks.length],
-              ["Done", done],
-            ].map(([title, n]) => (
-              <div key={title}>
-                {title}
-                <b>{n}</b>
-              </div>
-            ))}
-          </div>
-          <button className="dueSummary" onClick={follow}>
-            <i className={due.length ? "attention" : ""} />
-            {overdue > 0 && overdue + " overdue · "}
-            {count} due today
-            <ArrowRight />
-          </button>
-        </section>
-        <section className="paper nextUp">
-          <div className="line">
-            <h2>{art("flag")}Next up</h2>
-            <button onClick={follow}>
-              Follow-ups <ArrowRight />
-            </button>
-          </div>
-          {openTasks.length ? (
-            taskList(visibleTasks, true)
-          ) : (
-            <p>No open follow-ups. Record one after your next 1:1.</p>
-          )}
-        </section>
-        <section className="paper roster">
-          <div className="line">
-            <h2>{art("company")}Your team</h2>
-            <button onClick={() => go("People")}>
-              People <ArrowRight />
-            </button>
-          </div>
-          {people.slice(0, 5).map((p) => (
-            <button
-              className="row"
-              key={p.id}
-              onClick={() => show("profile", p.id)}
-            >
-              {avatar(p.id, 32)}
-              <span>
-                {p.name}
-                <small>{p.role}</small>
+      <div className="dsh-grid">
+        <section
+          className="dsh-card dsh-focus-card dsh-c7 dsh-rise focusCard"
+          aria-labelledby="dsh-focus"
+        >
+          <div className="dsh-card-core">
+            <div className="dsh-card-head">
+              <span className="dsh-focus-who">
+                {person ? avatar(person.id, 30) : art("calendar")}
+                <span>
+                  <b>Do this next</b>
+                  <small>
+                    {next
+                      ? label(next.date) +
+                        " · " +
+                        time(next.start) +
+                        " · " +
+                        next.minutes +
+                        " min"
+                      : "Team setup"}
+                  </small>
+                </span>
               </span>
-              <ChevronRight />
+              <button className="dsh-link" onClick={() => go("1:1s")}>
+                All 1:1s <ArrowRight />
+              </button>
+            </div>
+            <h2 className="dsh-focus-title" id="dsh-focus">
+              {next
+                ? "Prepare for " + person.name + "’s 1:1"
+                : people.length
+                  ? "Schedule your next 1:1"
+                  : "Add your first direct report"}
+            </h2>
+            <p className="dsh-focus-why">
+              {next
+                ? person.update
+                  ? "“" + person.update + "”"
+                  : "Add an update to start a private conversation draft."
+                : people.length
+                  ? "Choose a time to check in on a goal and agree on the next step."
+                  : "Add someone you manage to plan private 1:1s and keep track of commitments."}
+            </p>
+            {next && (
+              <div className="dsh-steps">
+                <p className="dsh-steps-head">
+                  <span className="dsh-label">Meeting prep</span>
+                  <span className="dsh-label">
+                    {steps.filter(([value]) => value).length} / 3
+                  </span>
+                </p>
+                <ol>
+                  {steps.map(([value, title, action, open], index) => (
+                    <li key={title} data-done={!!value}>
+                      <button onClick={open}>
+                        <span className="dsh-step-mark">
+                          {value ? <Check /> : index + 1}
+                        </span>
+                        <span>
+                          {value
+                            ? index === 1
+                              ? "Review the goal · " + value
+                              : index === 0
+                                ? "Review " +
+                                  person.name.split(" ")[0] +
+                                  "’s latest update"
+                                : "Write a conversation opening"
+                            : action}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+            <div className="dsh-focus-actions">
+              {next ? (
+                <button className="dsh-btn dsh-btn-ink" onClick={prep}>
+                  {next.brief ? "Edit draft" : "Prepare brief"}
+                  <span className="dsh-btn-orb">
+                    <ArrowRight />
+                  </span>
+                </button>
+              ) : (
+                past.length > 0 && (
+                  <button
+                    className="dsh-btn dsh-btn-ink"
+                    onClick={() => prepare(past.at(-1))}
+                  >
+                    Review last 1:1
+                    <span className="dsh-btn-orb">
+                      <ArrowRight />
+                    </span>
+                  </button>
+                )
+              )}
+              <button
+                className={
+                  "dsh-btn " +
+                  (next || past.length ? "dsh-btn-quiet" : "dsh-btn-ink")
+                }
+                onClick={() => (people.length ? show("new", 0) : show("add"))}
+              >
+                {people.length ? "New 1:1" : "Add person"}
+                {!next && !past.length && (
+                  <span className="dsh-btn-orb">
+                    <ArrowRight />
+                  </span>
+                )}
+              </button>
+            </div>
+          </div>
+        </section>
+        <section
+          className="dsh-card dsh-c5 dsh-rise"
+          aria-labelledby="dsh-stage"
+        >
+          <div className="dsh-card-core">
+            <div className="dsh-card-head">
+              <div>
+                <p className="dsh-label dsh-glyph-label">
+                  {art("layers")}Where you are
+                </p>
+                <h2 className="dsh-h2" id="dsh-stage">
+                  Follow-ups
+                </h2>
+              </div>
+              <button className="dsh-link" onClick={follow}>
+                View all <ArrowRight />
+              </button>
+            </div>
+            <p
+              className="dsh-pct"
+              role="progressbar"
+              aria-valuenow={percent}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label="Follow-ups completed"
+            >
+              <strong>{percent}</strong>
+              <span>%</span>
+              <em>completed</em>
+            </p>
+            <div className="dsh-meter" aria-hidden>
+              <span style={{ width: Math.max(percent, 2) + "%" }} />
+            </div>
+            <ol
+              className="dsh-ladder"
+              aria-label="Follow-ups by due date over the next seven days"
+            >
+              {week.map(({ day, total, complete }, i) => (
+                <li
+                  key={day}
+                  data-state={i === 0 ? "current" : undefined}
+                  title={day + " · " + complete + " of " + total + " completed"}
+                >
+                  <span className="dsh-ladder-bar">
+                    <span
+                      style={{
+                        width: (total ? (100 * complete) / total : 0) + "%",
+                      }}
+                    />
+                  </span>
+                  <span className="dsh-ladder-name">
+                    {day}
+                    {total ? " " + total : ""}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <dl className="dsh-stats">
+              <div>
+                <dt>Due today</dt>
+                <dd>{count}</dd>
+              </div>
+              <div>
+                <dt>Open</dt>
+                <dd>{openTasks.length}</dd>
+              </div>
+              <div>
+                <dt>Done</dt>
+                <dd>
+                  {done} of {tasks.length}
+                </dd>
+              </div>
+            </dl>
+            <button
+              className="dsh-signal dsh-focus"
+              data-tone={due.length ? "warning" : "success"}
+              onClick={follow}
+            >
+              <i />
+              {overdue > 0 && overdue + " overdue · "}
+              {count} due today
+              <ArrowRight />
             </button>
-          ))}
-          <button className="row" onClick={() => show("add")}>
-            <Plus /> Add a direct report
-          </button>
+          </div>
+        </section>
+        <section
+          className="dsh-card dsh-c7 dsh-rise nextUp"
+          aria-labelledby="dsh-week"
+        >
+          <div className="dsh-card-core">
+            <div className="dsh-card-head">
+              <h2 id="dsh-week" className="dsh-h2 dsh-glyph-label">
+                {art("calendar")}Next up
+              </h2>
+              <button className="dsh-link" onClick={follow}>
+                Follow-ups <ArrowRight />
+              </button>
+            </div>
+            <p className="dsh-sub">
+              {!openTasks.length
+                ? "No open follow-ups. Record one after your next 1:1."
+                : due.length
+                  ? "Start with the commitments due by today."
+                  : "Your next commitments in order of due date."}
+            </p>
+            {!!openTasks.length && taskList(visibleTasks, true)}
+          </div>
+        </section>
+        <section
+          className="dsh-card dsh-c5 dsh-rise"
+          aria-labelledby="dsh-team"
+        >
+          <div className="dsh-card-core">
+            <div className="dsh-card-head">
+              <h2 id="dsh-team" className="dsh-h2 dsh-glyph-label">
+                {art("team")}Your team
+              </h2>
+              <button className="dsh-link" onClick={() => go("People")}>
+                People <ArrowRight />
+              </button>
+            </div>
+            <p className="dsh-sub">
+              Open a profile to review goals and private updates.
+            </p>
+            <div className="dsh-roster">
+              {people.slice(0, 3).map((p) => {
+                const open = openTasks.filter((t) => t.person === p.id).length;
+                return (
+                  <button
+                    className="dsh-mate"
+                    key={p.id}
+                    onClick={() => show("profile", p.id)}
+                  >
+                    {avatar(p.id, 30)}
+                    <span className="mateCopy">
+                      <span className="dsh-mate-name">
+                        {p.name}
+                        <span>{p.role}</span>
+                      </span>
+                      <span className="dsh-mate-what">
+                        {p.update || p.goal || "Add an update"}
+                      </span>
+                    </span>
+                    <span className="dsh-mate-state">
+                      {open ? open + " open" : "Clear"}
+                      {p.updated && <em>{label(p.updated)}</em>}
+                    </span>
+                  </button>
+                );
+              })}
+              <button
+                className="dsh-mate dsh-mate-hire"
+                onClick={() => show("add")}
+              >
+                <span className="dsh-mate-plus">
+                  <Plus />
+                </span>
+                <span className="mateCopy">
+                  <span className="dsh-mate-name">Add a direct report</span>
+                  <span className="dsh-mate-what">
+                    Set a goal and plan a first 1:1.
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
         </section>
       </div>
-      <section className="shortcuts">
-        {shortcuts.map(([icon, title, desc, action]) => (
-          <button key={title} className="paper" onClick={action}>
-            {art(icon)}
-            <b>{title}</b>
-            <small>{desc}</small>
-            <ArrowRight />
+      <section className="dsq" aria-label="Quick actions">
+        {shortcuts.map(([key, tone, icon, title, line, meta, action]) => (
+          <button
+            key={key}
+            className="dsq-card dsh-focus dsh-rise"
+            data-tone={tone}
+            onClick={action}
+            accessKey={key.toLowerCase()}
+          >
+            <span className="dsq-top">
+              <span className="dsq-glyph">{art(icon)}</span>
+              <kbd className="dsq-key" aria-hidden>
+                {key}
+              </kbd>
+            </span>
+            <span className="dsq-body">
+              <b>{title}</b>
+              <small>{line}</small>
+            </span>
+            <span className="dsq-foot">
+              {meta && <span className="dsq-meta">{meta}</span>}
+              <span className="dsq-go">
+                <ArrowRight />
+              </span>
+            </span>
           </button>
         ))}
       </section>
       {!!activity.length && (
-        <section className="paper recentWork">
-          <h2>{art("clock")}Recent activity</h2>
-          {activity.map(({ date, title, open }, i) => (
-            <button className="row" onClick={open} key={i}>
-              <span>{title}</span>
-              <small>{label(date)}</small>
-              <ChevronRight />
-            </button>
-          ))}
+        <section className="dsh-card recentWork" aria-labelledby="dsh-recent">
+          <div className="dsh-card-core">
+            <h2 id="dsh-recent" className="dsh-h2 dsh-glyph-label">
+              {art("layers")}Recent activity
+            </h2>
+            <p className="dsh-sub">
+              Your updates, completed follow-ups and 1:1 recaps.
+            </p>
+            <div className="dsh-beats">
+              {activity.map(({ date, title, open }, i) => (
+                <button className="dsh-beat" onClick={open} key={i}>
+                  {avatar(space ? null : 5, 26)}
+                  <span>
+                    <span className="dsh-beat-who">
+                      <b>{manager}</b>
+                    </span>
+                    <span className="dsh-beat-what">{title}</span>
+                  </span>
+                  <span className="dsh-beat-when">{label(date)}</span>
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
       )}
     </>

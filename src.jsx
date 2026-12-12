@@ -17,12 +17,14 @@ import {
   Pencil,
   RotateCcw,
   Trash2,
-  CircleHelp,
+  LogOut,
 } from "lucide-react";
 import "@fontsource-variable/geist/index.css";
 import "./style.css";
 import { Today } from "./Today.jsx";
 import "./dashboard.css";
+import "./workspace.css";
+import { art } from "./Artwork.jsx";
 
 function day(offset = 0) {
   const date = new Date();
@@ -118,7 +120,7 @@ const initial = {
 };
 const key = "chief-demo-v1";
 const pages = ["Today", "People", "1:1s", "Follow-ups", "Routines", "Playbook"];
-const icons = ["home", "company", "chat", "flag", "kanban", "library"];
+const icons = ["home", "team", "calendar", "flag", "grid", "library"];
 function demoAvatar(id, size = 32) {
   return (
     <img
@@ -129,9 +131,6 @@ function demoAvatar(id, size = 32) {
       src={"/" + id + ".jpg"}
     />
   );
-}
-function art(name) {
-  return <img className="icon" alt="" src={"/" + name + "-v1.webp"} />;
 }
 function Slack() {
   return (
@@ -287,14 +286,6 @@ function App({
   function prepare(m, slack = false, suggestion) {
     show("brief", m.person, { meeting: m.id, slack, suggestion });
   }
-  function personButton(p) {
-    return (
-      <button key={p.id} onClick={() => show("profile", p.id)}>
-        {avatar(p.id, 24)}
-        {p.name}
-      </button>
-    );
-  }
   function finish(e) {
     e.preventDefault();
     const form = Object.fromEntries(new FormData(e.target));
@@ -320,7 +311,10 @@ function App({
     return (
       <div className="list">
         {items.map((t) => (
-          <div className="taskGroup" key={t.id}>
+          <div
+            className={showActions ? "taskGroup dsh-row" : "taskGroup"}
+            key={t.id}
+          >
             <div className="task">
               <button
                 role="checkbox"
@@ -347,25 +341,41 @@ function App({
                 className="taskBody"
                 onClick={() => show("task", t.person, { task: t.id })}
               >
-                <span className={t.done ? "strike" : ""}>
-                  {t.text}
-                  <small>
-                    Owner ·{" "}
-                    {t.owner === "Report" ? people[t.person].name : "Me"}
-                  </small>
-                </span>
-                <span className="who">
-                  {avatar(t.person, 23)}
-                  {people[t.person].name.split(" ")[0]}
-                </span>
-                <span
-                  className={
-                    "due " + (t.date <= day() && !t.done ? "soon" : "")
-                  }
-                >
-                  {!t.done && t.date < day() && <strong>Overdue · </strong>}
-                  {label(t.date)}
-                </span>
+                {showActions ? (
+                  <span className="taskSummary">
+                    <span className="dsh-row-title">{t.text}</span>
+                    <span className="dsh-row-meta">
+                      {people[t.person].name} · Owner ·{" "}
+                      {t.owner === "Report" ? people[t.person].name : "Me"}
+                      <span className={t.date <= day() ? "taskSoon" : ""}>
+                        {t.date < day() ? "Overdue · " : ""}
+                        {label(t.date)}
+                      </span>
+                    </span>
+                  </span>
+                ) : (
+                  <>
+                    <span className={t.done ? "strike" : ""}>
+                      {t.text}
+                      <small>
+                        Owner ·{" "}
+                        {t.owner === "Report" ? people[t.person].name : "Me"}
+                      </small>
+                    </span>
+                    <span className="who">
+                      {avatar(t.person, 23)}
+                      {people[t.person].name.split(" ")[0]}
+                    </span>
+                    <span
+                      className={
+                        "due " + (t.date <= day() && !t.done ? "soon" : "")
+                      }
+                    >
+                      {!t.done && t.date < day() && <strong>Overdue · </strong>}
+                      {label(t.date)}
+                    </span>
+                  </>
+                )}
                 <ChevronRight />
               </button>
             </div>
@@ -499,7 +509,7 @@ function App({
       aria-busy={sync === "saving"}
       className={"app " + (hidden ? "toggle" : "")}
     >
-      <aside>
+      <aside className="shell-rail">
         <div className="brand">
           <span className="mark">
             <i />
@@ -507,6 +517,13 @@ function App({
             <i />
           </span>
           Chief of Staff
+          <button
+            className="shell-icon-btn collapseRail"
+            aria-label="Collapse sidebar"
+            onClick={() => toggle(!hidden)}
+          >
+            {art("grid")}
+          </button>
         </div>
         {space ? (
           <button
@@ -535,53 +552,93 @@ function App({
           </div>
         )}
         <nav>
-          <h4>Workspace</h4>
+          <h4 className="shell-label">Manage</h4>
           {pages.map((name, i) => (
-            <button
-              key={name}
-              className={page === name ? "selected" : ""}
-              onClick={() => go(name)}
-            >
-              {art(icons[i])}
-              {name}
-              {i === 3 && <span className="count">{openTasks.length}</span>}
-            </button>
+            <React.Fragment key={name}>
+              {i === 4 && <h4 className="shell-label">Workspace</h4>}
+              <button
+                className="shell-row"
+                data-active={page === name}
+                aria-current={page === name ? "page" : undefined}
+                onClick={() => go(name)}
+              >
+                <span className="shell-row-icon">{art(icons[i])}</span>
+                {name}
+              </button>
+            </React.Fragment>
           ))}
-        </nav>
-        <div className="team">
-          <h4>My team</h4>
-          {space && addPerson}
-          {people.map(personButton)}
-        </div>
-        <div className="bottom">
+          <button
+            className="shell-row"
+            onClick={() => show(space ? "connect" : "slack")}
+          >
+            {art("connections")}
+            {space ? "Slack saves" : "Slack demo"}
+          </button>
+          <h4 className="shell-label">{space ? "Access" : "Support"}</h4>
           {space ? (
             <>
-              <button onClick={() => show("security")}>
-                {art("settings")}Security
+              <button className="shell-row" onClick={() => show("security")}>
+                {art("approval")}Security
               </button>
-
               {space.companies.owner_id === space.manager_id && (
-                <button onClick={() => show("invite")}>Invite manager</button>
+                <button className="shell-row" onClick={() => show("invite")}>
+                  {art("team")}Invite manager
+                </button>
               )}
-              <button onClick={() => client.auth.signOut({ scope: "local" })}>
-                Sign out
-              </button>
             </>
           ) : (
-            <>
-              <button onClick={() => show("help")}>
-                <CircleHelp />
-                Help & demo
-              </button>
-              {exitDemo && <button onClick={exitDemo}>Back to sign in</button>}
-            </>
+            <button className="shell-row" onClick={() => show("help")}>
+              {art("idea")}Help & demo
+            </button>
           )}
+        </nav>
+        <div className="bottom">
+          <div className="railTools">
+            <button
+              className="shell-icon-btn"
+              title="Add person"
+              aria-label="Add direct report"
+              onClick={() => show("add")}
+            >
+              <Plus />
+            </button>
+            <button
+              className="shell-icon-btn"
+              title="Weekly review"
+              aria-label="Review this week"
+              onClick={() => show("digest")}
+            >
+              {art("calendar")}
+            </button>
+            <button
+              className="shell-icon-btn"
+              title="Routine settings"
+              aria-label="Routine settings"
+              onClick={() => go("Routines")}
+            >
+              {art("settings")}
+            </button>
+          </div>
           <div className="identity">
-            {avatar(space ? null : 5, 34)}
+            {avatar(space ? null : 5, 32)}
             <div>
               <b>{manager}</b>
               <small>{space?.companies.name || "Product Lead"}</small>
             </div>
+            {(space || exitDemo) && (
+              <button
+                className="shell-icon-btn"
+                aria-label={space ? "Sign out" : "Back to sign in"}
+                title={space ? "Sign out" : "Back to sign in"}
+                onClick={
+                  space
+                    ? () => client.auth.signOut({ scope: "local" })
+                    : exitDemo
+                }
+              >
+                <LogOut />
+              </button>
+            )}
           </div>
         </div>
       </aside>
@@ -592,7 +649,7 @@ function App({
           onClick={() => toggle(false)}
         />
       )}
-      <main>
+      <main className="shell-canvas" data-inset="true">
         {page !== "Today" && (
           <header>
             <button
@@ -604,10 +661,10 @@ function App({
             <span className="divider" />
             {page}
             {sync === "saving" && <small role="status">Saving…</small>}
-            {slackButton}{" "}
+            {slackButton}
           </header>
         )}
-        <article className={page === "Today" ? "dashboard" : undefined}>
+        <article className={page === "Today" ? "dsh dsh-wrap" : undefined}>
           {warning && <p role="alert">{warning}</p>}
           {page === "Today" ? (
             <Today
@@ -631,13 +688,11 @@ function App({
                 label,
                 time,
                 avatar,
-                art,
                 taskList,
-                pageButton,
                 sync,
               }}
               toggleNav={() => toggle(!hidden)}
-              slack={slackButton}
+              collapsed={hidden}
               follow={() => {
                 setFilter("Open");
                 go("Follow-ups");

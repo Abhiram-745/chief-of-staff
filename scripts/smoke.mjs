@@ -5,7 +5,7 @@ import { build } from "vite";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { slackHandler } from "../supabase/functions/slack/handler.js";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 const api = "https://yqbpriwuamhopfjpanst.supabase.co";
 const origin = "http://127.0.0.1:5199";
 const headers = Object.fromEntries(
@@ -30,26 +30,9 @@ const bundle = await build({
 const assets = new Map(
   bundle.output.map((f) => ["/" + f.fileName, f.code ?? f.source]),
 );
-for (const name of [
-  "grain.svg",
-  "0.jpg",
-  "1.jpg",
-  "2.jpg",
-  "3.jpg",
-  "4.jpg",
-  "5.jpg",
-  ...[
-    "chat",
-    "clock",
-    "company",
-    "document",
-    "flag",
-    "home",
-    "kanban",
-    "library",
-    "settings",
-  ].map((name) => name + "-v1.webp"),
-]) {
+for (const name of readdirSync("public", { recursive: true }).filter((path) =>
+  /\.(jpg|webp|svg)$/.test(path),
+)) {
   assets.set("/" + name, readFileSync("public/" + name));
 }
 const inbox = [],

@@ -1,0 +1,444 @@
+/* Light shell tokens and wave surfaces from Pythe-v2. Keep the application's
+   existing --line token for forms and dialogs. */
+:root {
+  --blue: #2547c9;
+  --background: 0 0% 100%;
+  --foreground: 223 23% 9%;
+  --sidebar-background: 220 20% 98%;
+  --sidebar-foreground: 221 10% 38%;
+  --sidebar-accent-foreground: 223 23% 9%;
+  --accent-blue-soft: 213 100% 95.5%;
+  --action: 227 69% 47%;
+  --action-hover: 227 72% 41%;
+  --action-foreground: 0 0% 100%;
+  --ring: 227 69% 45.5%;
+  --shadow-tint: 225 40% 20%;
+  --shadow: 0 1px 2px #1620480a, 0 8px 24px -16px #15205a30;
+  --wave-image: url("/landing/wave-hero.webp");
+}
+@media (max-width: 1023px) {
+  :root {
+    --wave-image: url("/landing/wave-hero-960.webp");
+  }
+}
+.dsh,
+[data-wave-surface] {
+  --wave-surface:
+    radial-gradient(
+      ellipse 240px 180px at var(--wave-x, 50%) var(--wave-y, 50%),
+      rgb(132 193 255 / var(--wave-light, 0)),
+      transparent 75%
+    ),
+    var(--wave-image) center / cover no-repeat #123493;
+}
+.app {
+  background: hsl(var(--sidebar-background));
+  display: flow-root;
+  font-feature-settings: "ss01", "cv11";
+  -webkit-font-smoothing: antialiased;
+}
+.app .shell-canvas {
+  box-shadow:
+    0 0 0 1px #161a3014,
+    0 1px 3px #1620470d;
+}
+.shell-rail {
+  width: 248px;
+  padding: 0 8px 10px;
+  border: none;
+}
+.shell-rail .brand {
+  height: 60px;
+  font-size: 17px;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+  padding-left: 8px;
+  color: #15171f;
+  gap: 10px;
+}
+.shell-rail .mark {
+  scale: 0.83;
+}
+.shell-icon-btn {
+  padding: 0;
+  margin: 0;
+}
+.collapseRail {
+  margin-left: auto;
+}
+.workspace {
+  display: flex;
+  background: white;
+  border: 1px solid #141c3021;
+  box-shadow: var(--shadow);
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 19px;
+  margin-bottom: 5px;
+  color: #141723;
+}
+.workspace > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 10px;
+  background: #eff3ff;
+  color: var(--blue);
+  font-weight: 550;
+  box-shadow: inset 0 0 0 1px #c8d8fe;
+}
+.workspace div,
+.identity div {
+  min-width: 0;
+  flex: 1;
+}
+.workspace b,
+.identity b,
+.shell-rail small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace b {
+  font-size: 13.5px;
+}
+.workspace small,
+.identity small {
+  font-size: 11.5px;
+}
+.shell-label {
+  margin: 16px 10px 4px;
+  line-height: 20px;
+}
+.shell-row {
+  padding: 0 10px;
+  gap: 10px;
+  margin-bottom: 2px;
+}
+.shell-rail .bottom {
+  padding-bottom: 0;
+}
+.shell-rail .identity {
+  padding: 13px 4px 2px;
+  gap: 9px;
+  font-size: 13px;
+}
+.railTools {
+  display: flex;
+  gap: 2px;
+}
+.navTrigger {
+  display: none;
+  padding: 5px;
+  color: white;
+}
+.navTrigger.expanded {
+  display: flex;
+}
+.navTrigger:hover {
+  background: #ffffff20;
+}
+@media (min-width: 921px) {
+  .app:not(.toggle) {
+    padding-left: 248px;
+  }
+}
+@media (max-width: 920px) {
+  .navTrigger {
+    display: flex;
+  }
+  .shell-rail {
+    box-shadow: 6px 0 30px #101b3526;
+  }
+  .app .shell-canvas {
+    margin: 0;
+    border-radius: 0;
+  }
+}
+.pythe-3d-icon {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+  overflow: visible;
+  width: 20px;
+  height: 20px;
+}
+.pythe-3d-icon image {
+  pointer-events: none;
+}
+.pythe-3d-icon .im-hover {
+  opacity: 0;
+}
+button:is(:hover, :focus-visible) .im-hover {
+  opacity: 1;
+}
+button:is(:hover, :focus-visible) .im-base {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pythe-3d-icon image {
+    transition: opacity 190ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  }
+}
+.dsh-wrap {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  padding-bottom: 80px;
+}
+.dsh :is(ol, dl, dd) {
+  list-style: none;
+  padding: 0;
+  margin-inline: 0;
+  margin-bottom: 0;
+}
+.dsh .dsh-steps ol {
+  margin: 0;
+}
+.dsh .dsh-ask textarea {
+  margin: 0;
+  background: #fafafa;
+  border-radius: 12px;
+  padding-inline: 6px;
+  field-sizing: content;
+}
+.dsh .dsh-ask textarea:focus {
+  outline: none;
+}
+.dsh-ask-face svg,
+.dsh-focus-who svg {
+  width: 28px;
+  height: 28px;
+}
+.dsh-ask-result {
+  max-height: 320px;
+  overflow: auto;
+}
+.dsh :is(.dsh-chip, .dsh-ask .dsh-btn) {
+  border-radius: 12px;
+}
+.dsh-hero .dsh-chip:focus-visible,
+.dsh-hero-icon:focus-visible,
+.navTrigger:focus-visible {
+  outline-color: white;
+}
+.dsh-hero .dsh-hero-icon {
+  padding: 0;
+}
+.dsh-eyebrow {
+  overflow: hidden;
+}
+.dsh-h2.dsh-glyph-label {
+  margin-top: 3px;
+}
+.dsh-h2 svg {
+  height: 18px;
+  width: 18px;
+}
+.dsh-label svg {
+  height: 14px;
+  width: 14px;
+}
+.dsh .dsh-link {
+  padding: 0;
+}
+.dsh .dsh-link:hover {
+  background: none;
+}
+.dsh-focus-why,
+.dsh-steps button span:last-child {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dsh-steps button {
+  padding: 0;
+  display: flex;
+  align-items: start;
+  gap: 12px;
+  text-align: left;
+  font-weight: 400;
+  color: inherit;
+  text-decoration: inherit;
+  min-width: 0;
+}
+.dsh-steps button:hover {
+  background: none;
+  color: var(--dsh-ink);
+}
+.dsh-step-mark svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2.6;
+}
+#dsh-stage {
+  margin-top: 4px;
+}
+.dsh-signal {
+  justify-content: flex-start;
+  font-weight: 400;
+  text-align: left;
+}
+.dsh-signal svg {
+  margin-left: auto;
+  width: 13px;
+}
+.dsh-mate {
+  justify-content: start;
+}
+.mateCopy,
+.dsh-beat > span:nth-child(2) {
+  min-width: 0;
+  flex: 1;
+}
+.dsh-mate-name {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.dsh-mate-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dsh-mate-what {
+  font-weight: 400;
+}
+.dsh-mate-plus svg {
+  width: 14px;
+}
+.nextUp .list {
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+  margin-top: 16px;
+}
+.nextUp .taskGroup {
+  align-items: center;
+  border: none;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.nextUp .taskGroup + .taskGroup {
+  box-shadow: 0 -1px 0 var(--dsh-line);
+}
+.nextUp .task {
+  flex: 1 1 220px;
+  min-width: 0;
+  min-height: unset;
+}
+.nextUp .taskBody {
+  padding: 0;
+  display: flex;
+  gap: 6px;
+}
+.nextUp .taskBody:hover {
+  background: none;
+}
+.nextUp .taskBody > svg {
+  display: none;
+}
+.nextUp .taskSummary {
+  min-width: 0;
+}
+.nextUp .taskTools {
+  margin: 0 0 0 auto;
+  gap: 3px;
+}
+.nextUp .taskTools button {
+  font-size: 12px;
+}
+.taskSoon {
+  color: #936011;
+}
+.dsq-card {
+  align-items: stretch;
+  text-align: left;
+  font-weight: 400;
+}
+.dsq-card .dsq-glyph {
+  background: none;
+  justify-content: start;
+}
+.dsq-card .dsq-glyph > .pythe-3d-icon {
+  width: 38px;
+  height: 38px;
+}
+.dsq-go {
+  margin-left: auto;
+}
+.recentWork {
+  margin-top: 18px;
+}
+.dsh-beat {
+  justify-content: start;
+  text-align: left;
+  border-radius: 0;
+}
+@media (max-width: 640px) {
+  .dsh-ask-hint {
+    display: none;
+  }
+  .dsh-ask-foot {
+    padding: 0;
+    justify-content: flex-end;
+  }
+  .dsh .dsh-ask textarea {
+    font-size: 16px;
+    line-height: 21px;
+  }
+  .dsh .dsh-ask textarea::placeholder {
+    font-size: 14px;
+  }
+  .dsh .dsh-chip {
+    height: 36px;
+  }
+  .dsh-ask-actions {
+    gap: 4px;
+  }
+  .dsh-ask-actions .dsh-btn {
+    padding-inline: 9px;
+  }
+  .dsh-chip {
+    max-width: 100%;
+  }
+  .dsh-card-head {
+    gap: 5px;
+  }
+  .dsh-steps li {
+    padding-block: 0;
+  }
+  .dsh-steps button {
+    padding: 9px 0;
+  }
+  .dsh-wrap {
+    padding-top: 8px;
+  }
+  .nextUp .taskTools button {
+    padding: 9px;
+    font-size: 13px;
+  }
+}
+.dsh .dsh-pct {
+  color: var(--dsh-ink);
+  margin-bottom: 0;
+  line-height: 1.5;
+}
+.dsh .dsh-steps-head,
+.dsh .dsh-label {
+  margin-top: 0;
+}
+.dsh .dsh-focus-why,
+.dsh .dsh-label,
+.dsh .dsh-sub {
+  margin-bottom: 0;
+}
+.dsh .dsh-eyebrow-date {
+  margin: 0;
+  color: inherit;
+  opacity: 1;
+}
