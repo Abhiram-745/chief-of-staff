@@ -335,6 +335,8 @@ export function SlackInbox({
   owner,
   outcome,
 }) {
+  const [preview, setPreview] = useState("");
+  const [activity, setActivity] = useState([]);
   const [install, setInstall] = useState(null);
   const active = install && !install.revoking;
   const slackUrl =
@@ -386,7 +388,8 @@ export function SlackInbox({
   const [busy, setBusy] = useState(true);
   async function refresh() {
     setBusy(true);
-    const [status, link, items] = await Promise.all([
+    const [events, status, link, items] = await Promise.all([
+      owner ? client.rpc("admin_activity", { target: company }) : null,
       client.rpc("install_status", { target: company }),
       client
         .from("slack_links")
@@ -404,6 +407,7 @@ export function SlackInbox({
       setNotice("Could not refresh Slack.");
       return;
     }
+    setActivity(events?.error ? null : events?.data || []);
     setInstall(status.data);
     setLinked(Boolean(link.data?.actor));
     setInbox(items.data);
@@ -471,6 +475,40 @@ export function SlackInbox({
               ) : (
                 <p>Installation is paused pending Slack scope approval.</p>
               ))}
+            {owner && (
+              <details>
+                <summary>Company activity</summary>
+                <small>
+                  Workspace connections and invitations only. Personal links and
+                  coaching notes are private.
+                </small>
+                {activity === null ? (
+                  <p>Activity unavailable. Refresh to retry.</p>
+                ) : activity.length ? (
+                  <ol className="activity">
+                    {activity.map(({ kind, occurred_at }, i) => (
+                      <li key={i}>
+                        <span>
+                          {
+                            {
+                              connected: "Slack connected",
+                              disconnect_requested: "Disconnect requested",
+                              disconnected: "Slack disconnected",
+                              invite_issued: "Manager invite issued",
+                            }[kind]
+                          }
+                        </span>
+                        <time dateTime={occurred_at}>
+                          {new Date(occurred_at).toLocaleString()}
+                        </time>
+                      </li>
+                    ))}
+                  </ol>
+                ) : (
+                  <p>No recent activity.</p>
+                )}
+              </details>
+            )}
             {!owner && !install && (
               <p>
                 Your company owner can connect Slack when installation is
@@ -527,6 +565,40 @@ export function SlackInbox({
         )}
       </div>
       {notice && <p role="alert">{notice}</p>}
+      {linked === false && people.length > 0 && !preview && (
+        <details>
+          <summary>Try a manual save</summary>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const text = e.currentTarget.elements.manual.value.trim();
+              const excerpt = text.slice(5).trim();
+              if (!/^save:/i.test(text) || !excerpt || excerpt.length > 1200) {
+                setNotice("Start with save: followed by 1–1,200 characters.");
+                return;
+              }
+              setNotice("");
+              setPreview(excerpt);
+            }}
+          >
+            <p>
+              Try the workflow without connecting Slack. This preview disappears
+              when you close the inbox. Only saving the reviewed update changes
+              your private dashboard.
+            </p>
+            <label>
+              Manual command
+              <textarea
+                name="manual"
+                placeholder="save: Waiting for design feedback"
+                maxLength={1206}
+                required
+              />
+            </label>
+            <button className="outline">Preview save</button>
+          </form>
+        </details>
+      )}
       {linked && !inbox.length && !notice && (
         <p className="empty">No saved updates yet.</p>
       )}
@@ -540,55 +612,62 @@ export function SlackInbox({
           </p>
         </>
       )}
-      {inbox.map((item) => (
-        <form
-          key={item.id}
-          className="lesson"
-          onSubmit={(e) => {
-            e.preventDefault();
-            open(Number(e.target.elements.person.value), item.excerpt);
-          }}
-        >
-          <p>{item.excerpt}</p>
-          {people.length > 0 && (
-            <label>
-              Prepare a conversation with
-              <select required name="person" defaultValue="">
-                <option value="" disabled>
-                  Choose a person
-                </option>
-                {people.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <button
-            disabled={busy}
-            type="button"
-            onClick={async () => {
-              setBusy(true);
-              const { error } = await client
-                .from("slack_inbox")
-                .delete()
-                .eq("id", item.id);
-              if (error) {
-                setBusy(false);
-                setNotice("Unable to delete update.");
-              } else await refresh();
+      {(preview ? [{ id: "preview", excerpt: preview }, ...inbox] : inbox).map(
+        (item) => (
+          <form
+            key={item.id}
+            className="lesson"
+            onSubmit={(e) => {
+              e.preventDefault();
+              open(Number(e.target.elements.person.value), item.excerpt);
             }}
           >
-            Delete from inbox
-          </button>
-          {people.length > 0 && (
-            <button disabled={busy} className="blue">
-              Review update
+            {item.id === "preview" && <small>Manual preview · Unsaved</small>}
+            <p>{item.excerpt}</p>
+            {people.length > 0 && (
+              <label>
+                Prepare a conversation with
+                <select required name="person" defaultValue="">
+                  <option value="" disabled>
+                    Choose a person
+                  </option>
+                  {people.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <button
+              disabled={busy}
+              type="button"
+              onClick={async () => {
+                if (item.id === "preview") {
+                  setPreview("");
+                  return;
+                }
+                setBusy(true);
+                const { error } = await client
+                  .from("slack_inbox")
+                  .delete()
+                  .eq("id", item.id);
+                if (error) {
+                  setBusy(false);
+                  setNotice("Unable to delete update.");
+                } else await refresh();
+              }}
+            >
+              {item.id === "preview" ? "Discard preview" : "Delete from inbox"}
             </button>
-          )}
-        </form>
-      ))}
+            {people.length > 0 && (
+              <button disabled={busy} className="blue">
+                Review update
+              </button>
+            )}
+          </form>
+        ),
+      )}
     </>
   );
 }

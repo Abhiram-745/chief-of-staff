@@ -1,3 +1,4 @@
+import { recordOutcome, carryForward, shareText } from "./workflow.js";
 import { Account, client, Invite, SlackInbox } from "./Account.jsx";
 import { suggestOpening } from "./supabase/functions/slack/coaching.js";
 import React, { useState, useEffect, useRef } from "react";
@@ -199,6 +200,7 @@ function App({
   const [data, setData] = useState(() =>
     space ? space.dashboard : JSON.parse(localStorage.getItem(key)) || initial,
   );
+  const [recent, setRecent] = useState(null);
   const [page, setPage] = useState("Today");
   const [panel, setPanel] = useState(slackOutcome ? { type: "connect" } : null);
   const [hidden, toggle] = useState(false);
@@ -210,6 +212,15 @@ function App({
     .filter((t) => !t.done)
     .sort((a, b) => a.date.localeCompare(b.date));
   const due = openTasks.filter((t) => t.date <= day());
+  const highlighted = openTasks.find(
+    (t) => t.id === recent && !due.includes(t),
+  );
+  const visibleTasks = due.length
+    ? [...due, ...(highlighted ? [highlighted] : [])]
+    : [
+        ...(highlighted ? [highlighted] : []),
+        ...openTasks.filter((t) => t !== highlighted),
+      ].slice(0, 3);
   const overdue = due.filter((t) => t.date < day()).length;
   const upcoming = meetings
     .filter((m) => !m.finished)
@@ -224,6 +235,9 @@ function App({
   const person = people[panel?.person];
   const meeting = meetings.find((m) => m.id === panel?.meeting);
   const task = tasks.find((t) => t.id === panel?.task);
+  const recap =
+    task?.meetingId &&
+    meetings.find((m) => m.id === task.meetingId && m.finished);
   const close = () => {
     clearOutcome?.();
     setPanel(null);
@@ -277,72 +291,85 @@ function App({
   function finish(e) {
     e.preventDefault();
     const form = Object.fromEntries(new FormData(e.target));
-    const updated = {
-      ...meeting,
-      finished: true,
-      brief: panel.brief,
-      notes: form.notes,
-      agreement: form.text,
-      owner: form.owner,
-      dateAgreed: form.date,
-    };
-    const follow = {
-      id: crypto.randomUUID(),
-      person: person.id,
-      text: form.text,
-      date: form.date,
-      owner: form.owner,
-    };
+    const { recap: updated, task: follow } = recordOutcome(
+      meeting,
+      panel.brief,
+      form,
+      crypto.randomUUID(),
+    );
     save({
       meetings: meetings.map((m) => (m === meeting ? updated : m)),
       tasks: [follow, ...tasks],
     });
     setFilter("Open");
-    go("Follow-ups");
+    go("Today");
+    setRecent(follow.id);
   }
-  function taskList(items) {
+  function taskList(items, showActions = false) {
     if (!items.length) return <p className="empty">No follow-ups here.</p>;
     return (
       <div className="list">
         {items.map((t) => (
-          <div className="task" key={t.id}>
-            <button
-              role="checkbox"
-              aria-checked={!!t.done}
-              aria-label={"Complete " + t.text}
-              className="box"
-              onClick={() =>
-                save({
-                  tasks: tasks.map((v) =>
-                    v === t ? { ...t, done: !t.done } : v,
-                  ),
-                })
-              }
-            >
-              {t.done && <Check />}
-            </button>
-            <button
-              className="taskBody"
-              onClick={() => show("task", t.person, { task: t.id })}
-            >
-              <span className={t.done ? "strike" : ""}>
-                {t.text}
-                {t.owner === "Report" && (
-                  <small>Owner · {people[t.person].name}</small>
-                )}
-              </span>
-              <span className="who">
-                {avatar(t.person, 23)}
-                {people[t.person].name.split(" ")[0]}
-              </span>
-              <span
-                className={"due " + (t.date <= day() && !t.done ? "soon" : "")}
+          <div className="taskGroup" key={t.id}>
+            <div className="task">
+              <button
+                role="checkbox"
+                aria-checked={!!t.done}
+                aria-label={"Complete " + t.text}
+                className="box"
+                onClick={() =>
+                  save({
+                    tasks: tasks.map((v) =>
+                      v === t ? { ...t, done: !t.done } : v,
+                    ),
+                  })
+                }
               >
-                {!t.done && t.date < day() && <strong>Overdue · </strong>}
-                {label(t.date)}
-              </span>
-              <ChevronRight />
-            </button>
+                {t.done && <Check />}
+              </button>
+              <button
+                className="taskBody"
+                onClick={() => show("task", t.person, { task: t.id })}
+              >
+                <span className={t.done ? "strike" : ""}>
+                  {t.text}
+                  <small>
+                    Owner ·{" "}
+                    {t.owner === "Report" ? people[t.person].name : "Me"}
+                  </small>
+                </span>
+                <span className="who">
+                  {avatar(t.person, 23)}
+                  {people[t.person].name.split(" ")[0]}
+                </span>
+                <span
+                  className={
+                    "due " + (t.date <= day() && !t.done ? "soon" : "")
+                  }
+                >
+                  {!t.done && t.date < day() && <strong>Overdue · </strong>}
+                  {label(t.date)}
+                </span>
+                <ChevronRight />
+              </button>
+            </div>
+            {showActions && (
+              <div className="taskTools">
+                {recent === t.id && (
+                  <small role="status">
+                    {sync === "saving"
+                      ? "Saving…"
+                      : "Up next · " + label(t.date)}
+                  </small>
+                )}
+                <button onClick={() => show("carry", t.person, { task: t.id })}>
+                  Carry forward
+                </button>
+                <button onClick={() => show("share", t.person, { task: t.id })}>
+                  Share…
+                </button>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -619,10 +646,7 @@ function App({
               )}
               <div className="line heading">
                 <h2>
-                  {due.length ? "Due by today" : "Follow-ups"}{" "}
-                  <span className="count">
-                    {due.length || openTasks.length}
-                  </span>
+                  Follow-ups <span className="count">{openTasks.length}</span>
                 </h2>
                 <button
                   onClick={() => {
@@ -633,13 +657,13 @@ function App({
                   View all <ChevronRight />
                 </button>
               </div>
-              {overdue > 0 && (
+              {due.length > 0 && (
                 <p className="late">
                   {overdue} overdue · {due.length - overdue} due today
                 </p>
               )}
               {openTasks.length ? (
-                taskList(due.length ? due : openTasks.slice(0, 3))
+                taskList(visibleTasks, true)
               ) : (
                 <p className="empty">
                   You’re caught up. Add a follow-up or record one after your
@@ -749,6 +773,7 @@ function App({
                   </div>
                   {taskList(
                     filter === "Open" ? openTasks : tasks.filter((t) => t.done),
+                    filter === "Open",
                   )}
                 </>
               )}
@@ -786,6 +811,8 @@ function App({
               excerpt: "Prepare a conversation",
               edit: "Correct context",
               finish: "Agree a follow-up",
+              share: "Share a follow-up",
+              carry: "Carry forward",
               help: "About this demo",
               reset: "Reset demo?",
             }[panel.type]
@@ -1094,6 +1121,46 @@ function App({
               <button className="blue">Complete 1:1</button>
             </form>
           )}
+          {panel.type === "share" && task && (
+            <ShareTask
+              task={task}
+              owner={task.owner === "Report" ? person.name : manager}
+            />
+          )}
+          {panel.type === "carry" && task && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const date = e.currentTarget.elements.date.value;
+                const updated = carryForward(task, date);
+                save({ tasks: tasks.map((t) => (t === task ? updated : t)) });
+                setRecent(task.id);
+                close();
+              }}
+            >
+              <p>{task.text}</p>
+              <small>
+                Currently due {label(task.date)} ·{" "}
+                {task.owner === "Report" ? person.name : manager}
+              </small>
+              <label>
+                New due date
+                <input
+                  type="date"
+                  name="date"
+                  required
+                  min={laterDay(task.date)}
+                  defaultValue={laterDay(task.date)}
+                />
+              </label>
+              <p>
+                Only the due date changes.
+                {task.meetingId &&
+                  " The original agreement stays in your 1:1 recap."}
+              </p>
+              <button className="blue">Move follow-up</button>
+            </form>
+          )}
           {["task", "new"].includes(panel.type) && (
             <form
               onSubmit={(e) => {
@@ -1180,7 +1247,23 @@ function App({
                   </p>
                 </>
               ) : (
-                <TaskFields task={task} person={person} />
+                <>
+                  {recap && (
+                    <details>
+                      <summary>
+                        Original agreement · {label(recap.date)}
+                      </summary>
+                      <p>{recap.agreement}</p>
+                      <small>
+                        {recap.owner === "Report"
+                          ? people[recap.person].name
+                          : manager}{" "}
+                        · Due {label(recap.dateAgreed)}
+                      </small>
+                    </details>
+                  )}
+                  <TaskFields task={task} person={person} />
+                </>
               )}
               <div className="actions">
                 {task && (
@@ -1204,6 +1287,69 @@ function App({
         </Modal>
       )}
     </div>
+  );
+}
+function laterDay(date) {
+  if (date <= day()) return day(1);
+  const next = new Date(date + "T12:00:00Z");
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+function ShareTask({ task, owner }) {
+  const [selected, select] = useState([]);
+  const [notice, setNotice] = useState("");
+  const preview = shareText(task, owner, selected);
+  return (
+    <>
+      <p>
+        Choose what to copy. Check the preview before pasting it into a
+        conversation. Nothing is sent automatically.
+      </p>
+      {Object.entries({
+        action: "Agreed action",
+        owner: "Owner",
+        date: "Due date",
+      }).map(([key, label]) => (
+        <label className="shareField" key={key}>
+          <input
+            type="checkbox"
+            checked={selected.includes(key)}
+            onChange={(e) => {
+              setNotice("");
+              select(
+                e.target.checked
+                  ? [...selected, key]
+                  : selected.filter((k) => k !== key),
+              );
+            }}
+          />
+          {label}
+        </label>
+      ))}
+      <label>
+        Preview
+        <textarea
+          readOnly
+          value={preview}
+          placeholder="Select at least one field"
+        />
+      </label>
+      <button
+        className="blue"
+        disabled={!preview}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(preview);
+            setNotice("Copied. Paste only where you intend to share.");
+          } catch {
+            setNotice("Select the preview and copy it manually.");
+          }
+        }}
+      >
+        Copy selected fields
+      </button>
+      <p role="status">{notice}</p>
+    </>
   );
 }
 function TaskFields({ task, person }) {

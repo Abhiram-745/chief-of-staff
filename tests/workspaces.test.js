@@ -166,6 +166,17 @@ test("tenant isolation, email-bound one-use invites and optimistic locking", asy
     assert.equal(await route("T1"), null);
     assert.equal((await query(command, ["save", "no"]))[0].ok, false);
     await db.exec("set role authenticated");
+    const history = async (tenant) =>
+      query("select * from admin_activity($1)", [tenant]);
+    assert.deepEqual(await history(company), []);
+    assert.deepEqual(
+      (await history(other)).map((e) => e.kind),
+      ["disconnect_requested", "connected"],
+    );
+    await assert.rejects(
+      query("select * from chief_private.admin_events"),
+      /permission denied/,
+    );
     await login(1);
     await query("select join_company('Lee',null,$1)", [code]);
     await assert.rejects(
@@ -190,7 +201,27 @@ test("tenant isolation, email-bound one-use invites and optimistic locking", asy
       query("delete from manager_spaces"),
       /permission denied/,
     );
+    assert.deepEqual(await history(company), []);
+    await query("select save_dashboard($1,0,$2)", [
+      company,
+      { ...snapshot, note: "manager only" },
+    ]);
+    await login(0);
+    assert.equal(
+      (await query("select * from manager_spaces"))[0].dashboard.note,
+      "private",
+    );
+    assert.equal((await query("select * from manager_spaces")).length, 1);
+    const events = await history(company);
+    assert.deepEqual(
+      events.map((e) => e.kind),
+      ["disconnected", "connected", "invite_issued"],
+    );
+    for (const event of events)
+      assert.deepEqual(Object.keys(event), ["kind", "occurred_at"]);
+    assert.deepEqual(await history(other), []);
     await db.exec("set role anon");
+    await assert.rejects(history(company), /permission denied/);
     await assert.rejects(
       query("select * from manager_spaces"),
       /permission denied/,
