@@ -359,10 +359,11 @@ function App({
                   <span className="taskSummary">
                     <span className="dsh-row-title">{t.text}</span>
                     <span className="dsh-row-meta">
-                      {t.owner === "Report"
-                        ? "Owner · " + people[t.person].name
-                        : people[t.person].name + " · Owned by me"}
-                      <span aria-hidden="true">·</span>
+                      <span>
+                        {t.owner === "Report"
+                          ? "Owner · " + people[t.person].name
+                          : people[t.person].name + " · Owned by me"}
+                      </span>
                       <span className={t.date <= day() ? "taskSoon" : ""}>
                         {t.date < day() ? "Overdue · " : ""}
                         {label(t.date)}
