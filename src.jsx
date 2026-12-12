@@ -1,4 +1,9 @@
-import { PrivateInbox, usePrivateInbox } from "./coach/Inbox.jsx";
+import {
+  InboxNotice,
+  PrivateInbox,
+  canScheduleReminder,
+  usePrivateInbox,
+} from "./coach/Inbox.jsx";
 import { CoachEntry, CoachPanel, useDemoCoach } from "./coach/Coach.jsx";
 import { Security } from "./Security.jsx";
 import { Drafts, Digest, Routines, Playbook } from "./Routines.jsx";
@@ -207,8 +212,10 @@ function App({
   const [recent, setRecent] = useState(null);
   const inbox = usePrivateInbox(client, space?.company_id);
   const coach = useDemoCoach(!space);
-  const coachEntry = coach && (
-    <CoachEntry coach={coach} open={() => show("coach")} />
+  const coachEntry = space ? (
+    <InboxNotice inbox={inbox} open={() => show("inbox")} />
+  ) : (
+    coach && <CoachEntry coach={coach} open={() => show("coach")} />
   );
   const [page, setPage] = useState("Today");
   const [panel, setPanel] = useState(slackOutcome ? { type: "connect" } : null);
@@ -352,8 +359,10 @@ function App({
                   <span className="taskSummary">
                     <span className="dsh-row-title">{t.text}</span>
                     <span className="dsh-row-meta">
-                      {people[t.person].name} · Owner ·{" "}
-                      {t.owner === "Report" ? people[t.person].name : "Me"}
+                      {t.owner === "Report"
+                        ? "Owner · " + people[t.person].name
+                        : people[t.person].name + " · Owned by me"}
+                      <span aria-hidden="true">·</span>
                       <span className={t.date <= day() ? "taskSoon" : ""}>
                         {t.date < day() ? "Overdue · " : ""}
                         {label(t.date)}
@@ -390,10 +399,18 @@ function App({
               <div className="taskTools">
                 {recent === t.id && (
                   <small role="status">
-                    {sync === "saving"
-                      ? "Saving…"
-                      : "Up next · " + label(t.date)}
+                    {sync === "saving" ? "Saving…" : "Follow-up saved"}
                   </small>
+                )}
+                {space && canScheduleReminder(t, meetings, inbox.rows) && (
+                  <button
+                    aria-label={"Set reminder for " + t.text}
+                    onClick={() =>
+                      show("inbox", undefined, { reminderId: t.id })
+                    }
+                  >
+                    Set reminder
+                  </button>
                 )}
                 <button onClick={() => show("carry", t.person, { task: t.id })}>
                   Carry forward
@@ -871,6 +888,7 @@ function App({
         >
           {panel.type === "inbox" && space && (
             <PrivateInbox
+              reminderId={panel.reminderId}
               {...{ inbox, people, meetings, tasks, prepare, show }}
               revision={revision.current}
             />

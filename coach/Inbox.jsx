@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { LockKeyhole } from "lucide-react";
+import { art } from "../Artwork.jsx";
+import { ArrowRight, LockKeyhole } from "lucide-react";
 import { exercises } from "./playbook.js";
 
 const blocker = exercises.find(([id]) => id === "blocker");
@@ -21,15 +22,16 @@ export function usePrivateInbox(client, target) {
     const call = ++sequence.current;
     try {
       const { data, error } = await client.rpc("coach_inbox", { target });
-      if (error || !Array.isArray(data)) throw Error();
+      if (error) throw error;
+      if (!Array.isArray(data)) throw Error();
       if (call === sequence.current) {
         setRows(data);
         setError(false);
       }
-    } catch {
+    } catch (err) {
       if (call === sequence.current) {
         setRows(null);
-        setError(true);
+        setError(err?.code === "PGRST202" ? "unavailable" : true);
       }
     }
   }, [client, target]);
@@ -67,7 +69,51 @@ export function usePrivateInbox(client, target) {
   };
 }
 
-function Schedule({ kind, items, people, meetings, revision, onSubmit }) {
+export function InboxNotice({ inbox, open }) {
+  if (!inbox.unread) return null;
+  const first = inbox.rows.find((r) => r.delivered && !r.opened);
+  const title =
+    inbox.unread > 1
+      ? inbox.unread + " new coach notifications"
+      : first.kind === "brief"
+        ? "Your 1:1 brief is ready"
+        : "You have a private reminder";
+  return (
+    <div className="coachEntry" role="status">
+      <button onClick={open}>
+        {art(first.kind === "brief" ? "spark" : "calendar")}
+        <span>
+          <b>{title}</b>
+          <small>Open private inbox</small>
+        </span>
+        <ArrowRight />
+      </button>
+    </div>
+  );
+}
+
+export function canScheduleReminder(t, meetings, rows) {
+  return (
+    rows &&
+    !t.done &&
+    t.meetingId &&
+    !rows.some((r) => r.kind === "reminder" && r.source === t.id) &&
+    new Date(t.date + "T23:59:59") > new Date() &&
+    meetings.some(
+      (m) => m.finished && m.id === t.meetingId && m.person === t.person,
+    )
+  );
+}
+
+function Schedule({
+  kind,
+  items,
+  people,
+  meetings,
+  revision,
+  onSubmit,
+  focused,
+}) {
   const brief = kind === "brief";
   const [id, select] = useState("");
   const item = items.find((i) => i.id === id) || items[0];
@@ -81,26 +127,47 @@ function Schedule({ kind, items, people, meetings, revision, onSubmit }) {
       )
       .sort((a, b) => (b.date + b.start).localeCompare(a.date + a.start))[0];
   return (
-    <details className="inboxSetup">
+    <details className="inboxSetup" open={focused}>
       <summary>
         {brief ? "Schedule a private brief" : "Schedule a reminder"}
       </summary>
-      <label>
-        {brief ? "Upcoming 1:1" : "Agreed follow-up"}
-        <select value={item.id} onChange={(e) => select(e.target.value)}>
-          {items.map((i) => (
-            <option key={i.id} value={i.id}>
-              {people[i.person].name} ·{" "}
-              {brief ? i.date + " " + i.start : i.text}
-            </option>
-          ))}
-        </select>
-      </label>
+      {!focused && (
+        <label>
+          {brief ? "Upcoming 1:1" : "Agreed follow-up"}
+          <select value={item.id} onChange={(e) => select(e.target.value)}>
+            {items.map((i) => (
+              <option key={i.id} value={i.id}>
+                {people[i.person].name} ·{" "}
+                {brief ? i.date + " " + i.start : i.text}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <form
+        onInput={(e) => e.target.setCustomValidity("")}
         key={item.id}
         onSubmit={(e) => {
           e.preventDefault();
           const fields = Object.fromEntries(new FormData(e.currentTarget));
+          const form = e.currentTarget.elements;
+          if (brief) {
+            fields.question = fields.question.trim();
+            fields.commitment = fields.commitment.trim();
+            if (!fields.commitment) {
+              form.commitment.setCustomValidity("Enter the agreed commitment.");
+              return form.commitment.reportValidity();
+            }
+            if (fields.question.length < 2 || !fields.question.endsWith("?")) {
+              form.question.setCustomValidity(
+                "Write an open question ending in a question mark.",
+              );
+              return form.question.reportValidity();
+            }
+          } else if (new Date(item.date + "T" + fields.time) <= new Date()) {
+            form.time.setCustomValidity("Choose a time later today.");
+            return form.time.reportValidity();
+          }
           onSubmit(kind, item.id, "schedule", {
             ...fields,
             zone,
@@ -150,6 +217,12 @@ function Schedule({ kind, items, people, meetings, revision, onSubmit }) {
             <p>
               <b>{item.text}</b>
               <br />
+              {item.owner === "Me" && (
+                <>
+                  1:1 · {name}
+                  <br />
+                </>
+              )}
               Owner · {ownerName(item.owner, name)}
               <br />
               Due · {item.date}
@@ -174,6 +247,7 @@ function Schedule({ kind, items, people, meetings, revision, onSubmit }) {
 
 export function PrivateInbox({
   inbox,
+  reminderId,
   revision,
   people,
   meetings,
@@ -183,22 +257,40 @@ export function PrivateInbox({
 }) {
   const { rows, error, refresh, command } = inbox;
   const [pending, busy] = useState(false);
+  const [focus, setFocus] = useState(reminderId);
+  const [notice, inform] = useState("");
   const [failure, warn] = useState(false);
   useEffect(() => {
     refresh();
   }, [refresh]);
-  async function run(...args) {
+  async function run(kind, source, operation, details) {
     if (pending) return;
     busy(true);
     warn(false);
+    inform("");
     try {
-      await command(...args);
+      await command(kind, source, operation, details);
+      if (operation === "schedule") {
+        setFocus(null);
+        inform(
+          kind === "brief"
+            ? "Private brief scheduled."
+            : "Private reminder scheduled.",
+        );
+      }
     } catch {
       warn(true);
     } finally {
       busy(false);
     }
   }
+  if (error === "unavailable")
+    return (
+      <p role="status">
+        The coach inbox isn’t enabled in this workspace yet. You can still
+        prepare 1:1s and manage follow-ups from Today.
+      </p>
+    );
   if (error)
     return (
       <>
@@ -221,30 +313,59 @@ export function PrivateInbox({
         available("brief", m.id),
     )
     .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-  const actions = tasks.filter(
-    (t) =>
-      !t.done &&
-      t.meetingId &&
-      available("reminder", t.id) &&
-      new Date(t.date + "T23:59:59") > new Date() &&
-      meetings.some(
-        (m) => m.finished && m.id === t.meetingId && m.person === t.person,
-      ),
-  );
-  return (
-    <div className="privateInbox">
+  const actions = tasks.filter((t) => canScheduleReminder(t, meetings, rows));
+  const selected = actions.find((t) => t.id === focus);
+  const header = (
+    <>
       <div className="line">
         <small>
           <LockKeyhole /> Only you · In-app
         </small>
         <button onClick={refresh}>Refresh</button>
       </div>
-      {failure && (
-        <p role="alert">
-          Couldn’t make that change. Check the time and question, or reload to
-          review the latest agreement.
+      {notice && (
+        <p role="status" className="inboxSuccess">
+          {notice}
         </p>
       )}
+      {failure && (
+        <p role="alert">
+          Couldn’t save that change. Refresh the inbox or reload the workspace
+          to review the latest agreement.
+        </p>
+      )}
+    </>
+  );
+  if (focus)
+    return (
+      <div className="privateInbox">
+        {header}
+        <fieldset disabled={pending} className="coachFields">
+          {selected ? (
+            <Schedule
+              focused
+              kind="reminder"
+              items={[selected]}
+              {...{ people, meetings, revision }}
+              onSubmit={run}
+            />
+          ) : (
+            <p>This follow-up is no longer available for scheduling.</p>
+          )}
+          <button
+            onClick={() => {
+              setFocus(null);
+              warn(false);
+            }}
+          >
+            View all notifications
+          </button>
+        </fieldset>
+      </div>
+    );
+  return (
+    <div className="privateInbox">
+      {header}
       <fieldset disabled={pending} className="coachFields">
         {delivered.map((r) => {
           const brief = r.kind === "brief";
@@ -254,6 +375,7 @@ export function PrivateInbox({
             <div
               className="coachBox"
               data-notification={r.kind}
+              data-unread={!r.opened}
               key={r.kind + r.source}
             >
               <small>

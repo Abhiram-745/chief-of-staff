@@ -126,3 +126,30 @@
 .inboxSetup textarea {
   min-height: 70px;
 }
+.privateInbox [data-unread="true"] {
+  box-shadow: inset 3px 0 var(--blue);
+  background: #f3f6ff;
+}
+.privateInbox [data-unread="true"] > small:first-child b {
+  color: var(--blue);
+}
+.privateInbox .inboxSuccess {
+  background: #edf8f3;
+  color: #166146;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.privateInbox button {
+  min-height: 40px;
+}
+.inboxSetup summary {
+  font-weight: 550;
+}
+@media (max-width: 600px) {
+  .inboxSetup :is(input, select, textarea) {
+    font-size: 16px;
+  }
+  .privateInbox button {
+    min-height: 44px;
+  }
+}

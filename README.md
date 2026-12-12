@@ -101,7 +101,7 @@ The function checks [usage](https://instabox.sh/docs/api-reference/usage/your-st
 
 ## Private coach practice
 
-In a protected test build, choose **Try the demo → Today → Try private coach → Enable for this 1:1**. A build without public Supabase configuration starts directly in the demo. The coach is unavailable in signed-in company workspaces. Keep access protection enabled on the host. The demo itself has no authentication and accepts fictional practice data only.
+In a protected test build, choose **Try the demo → Today → Try private coach → Enable for this 1:1**. A build without public Supabase configuration starts directly in the demo. This fictional practice session is only available in the demo. Signed-in workspaces use the separate Coach inbox described below. Keep access protection enabled on the host. The demo itself has no authentication and accepts fictional practice data only.
 
 1. Enabling starts a fictional meeting scenario about Maya’s onboarding handoff. The meeting starts in about 20 minutes, inside the 30-minute preparation window. One brief draws on the same blocker exercise as Playbook, a confirmed manager commitment and a separate open question. Rehearse by editing the opening and choosing **Rehearse with Maya**.
 2. **Finish sample 1:1** advances this scenario's clock by the remaining meeting time. Try **Use sample notes** or enter one commitment such as “I will find a reviewer by tomorrow at 2pm.” The parser recognises I, Alex or Maya with “will” or “’ll” and a local time for today, tomorrow or an ISO date. Multiple commitments require manual review.
@@ -114,10 +114,10 @@ The local exercise is scripted. The optional server-only rehearsal adapter under
 
 ## Signed-in Coach inbox
 
-This is separate from tab-only practice. In a signed-in workspace, open **Coach inbox** from the sidebar. Scheduling is off until the manager confirms each item.
+This is separate from tab-only practice. In a signed-in workspace, open **Coach inbox** from the sidebar. Scheduling is off until the manager confirms each item. When a delivery arrives, **Today** shows a shortcut to the private inbox without displaying the contents.
 
 - **Schedule a private brief** for a future 1:1. Check the prior commitment and add a separate unresolved question. A scripted blocker exercise appears in the inbox 30 minutes before the meeting, or on the first check within that window. A missed brief expires when the meeting starts. Opening it in the 1:1 editor preserves existing drafts.
-- After **Record outcome → Complete 1:1**, choose **Schedule a reminder**. Review the saved action, owner, due date and local time, then select **Confirm reminder**. The server copies the action from the manager’s saved snapshot. The reminder goes only to that manager, even for a report-owned action.
+- After **Record outcome → Complete 1:1**, choose **Set reminder** on the saved follow-up in Today or Follow-ups, or **Schedule a reminder** in the inbox. Review the saved action, owner, due date and local time, then select **Confirm reminder**. The server copies the action from the manager’s saved snapshot. The reminder goes only to that manager, even for a report-owned action.
 - Pause defers delivery. Resume allows an overdue reminder at the next tick. Cancellation is permanent for that item. Completion, deleting or rescheduling the source, changing the approved action or suspending the membership stops pending delivery. Reopening a task or restoring access never reactivates an old schedule. Delivered items are historical, with a separate **Mark read** action.
 
 The [migration](supabase/migrations/20261212170000_private_coach.sql) adds a private RLS table and session-checked RPCs. The manager identity comes from Auth. Each company, manager, item kind and source ID has one row. A tick locks the membership and schedule, skips locks held by other transactions, checks the current source and turns the pending row into the notification. Rollback leaves it eligible for retry. Batches are capped at 100. The browser refreshes on opening, visibility changes and once per minute while visible. Browser refresh never delivers anything.
