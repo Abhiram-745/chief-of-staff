@@ -8,7 +8,6 @@ const config = {
   team: "T1",
   app: "A1",
   managers: ["U1"],
-  channels: ["C1"],
 };
 function signed(payload, { age = 0, form = false, tamper = false } = {}) {
   const timestamp = String(Math.floor(Date.now() / 1000) - age);
@@ -92,64 +91,47 @@ test("verifies the raw request and refuses stale, modified or unauthorised reque
     { challenge: "abc" },
   );
 });
-test("slash command opens private form and corrections appear in the private brief", async () => {
+
+test("slash command opens a private setup modal without transmitting arbitrary channel text", async () => {
   const { calls, handle } = fixture();
-  await handle(signed(command, { form: "command" }));
-  const { method, body } = calls[0];
-  assert.equal(method, "views.open");
-  assert.equal(body.view.blocks[1].element.initial_value, command.text);
-  const view = {
-    callback_id: body.view.callback_id,
-    state: {
-      values: {
-        update: { content: { value: "Waiting on design" } },
-        goal: { content: { value: "Release Friday" } },
-      },
-    },
-  };
-  const response = await handle(
-    signed(
-      {
-        api_app_id: "A1",
-        team: { id: "T1" },
-        user: { id: "U1" },
-        type: "view_submission",
-        view,
-      },
-      { form: true },
-    ),
+  assert.equal(
+    (await handle(signed(command, { form: "command" }))).status,
+    200,
   );
-  const result = await response.json();
-  assert.equal(result.response_action, "push");
-  assert.match(JSON.stringify(result), /Release Friday/);
-  assert.match(JSON.stringify(result), /Waiting on design/);
-  assert.equal(calls.length, 1);
+  assert.equal(calls[0].method, "views.open");
+  assert.equal(calls[0].body.view.type, "modal");
+  assert.match(JSON.stringify(calls), /Generate link code/);
+  assert.doesNotMatch(
+    JSON.stringify(calls),
+    /Review \+ design|Waiting on design|Maya/,
+  );
 });
-test("only approved internal sources can prefill the modal", async () => {
-  for (const [id, external, expected] of [
-    ["C1", false, "text"],
-    ["D1", false, undefined],
-    ["C1", true, undefined],
-    ["C2", false, undefined],
-  ]) {
-    const { calls, handle } = fixture();
-    await handle(
-      signed(
-        {
-          ...base,
-          user: { id: "U1" },
-          channel: { id },
-          type: "message_action",
-          callback_id: "chief_message",
-          trigger_id: "trigger",
-          message: { text: "text" },
-          is_ext_shared_channel: external,
-        },
-        { form: true },
-      ),
-    );
-    assert.equal(calls[0].body.view.blocks[1].element.initial_value, expected);
+test("channel shortcuts, direct message shortcuts and external workspace actions are disabled", async () => {
+  const { calls, handle } = fixture();
+  for (const id of ["C1", "D1", "C2"]) {
+    const action = {
+      ...base,
+      user: { id: "U1" },
+      channel: { id },
+      type: "message_action",
+      callback_id: "chief_message",
+      trigger_id: "trigger",
+      message: { text: "private" },
+    };
+    assert.equal((await handle(signed(action, { form: true }))).status, 403);
   }
+  for (const patch of [
+    { team_id: "T2" },
+    { context_team_id: "T2" },
+    { team: { id: "T2" } },
+    { authorizations: [{ team_id: "T2" }] },
+    { is_ext_shared_channel: true },
+    { user: { team_id: "T2" } },
+    { view: { app_id: "A2" } },
+  ]) {
+    assert.equal((await handle(signed({ ...command, ...patch }))).status, 403);
+  }
+  assert.equal(calls.length, 0);
 });
 test("DM replies stay in the originating conversation and ignore duplicates, bots and non-managers", async () => {
   const { calls, handle } = fixture();
@@ -196,8 +178,8 @@ test("only explicit DM commands transfer text and link codes never echo", async 
   }
   await Promise.all(pending);
   assert.deepEqual(commands, [
-    ["Ev1", "U1", "link", "00000000-0000-4000-8000-000000000001"],
-    ["Ev1", "U1", "save", "one note"],
+    ["Ev1", "link", "00000000-0000-4000-8000-000000000001"],
+    ["Ev1", "save", "one note"],
   ]);
   assert.equal(messages.length, 3);
   assert.doesNotMatch(
@@ -255,8 +237,12 @@ test("retry a failed save and suppress a duplicate acknowledgement", async () =>
 
 function slackHandler(config, services) {
   return router(config, {
-    route: async (team, user) =>
-      team === config.team && config.managers.includes(user) ? services : null,
+    async route(team, user, receipt) {
+      if (team !== config.team || !config.managers.includes(user)) return null;
+      if (receipt && services.claim && !(await services.claim(receipt)))
+        return { duplicate: true };
+      return { ...services, actor: user, origin: "https://example.test" };
+    },
   });
 }
 test("signed revocation stops routing and repeated triggers open one modal", async () => {
@@ -289,5 +275,6 @@ test("signed revocation stops routing and repeated triggers open one modal", asy
   );
   for (const team_id of ["T1", "T2", "T3"])
     await dispatch(signed({ ...dm, team_id }));
-  assert.deepEqual(delivered, ["T2"]);
+  assert.deepEqual(delivered, []);
+  assert.deepEqual([...teams], ["T2"]);
 });

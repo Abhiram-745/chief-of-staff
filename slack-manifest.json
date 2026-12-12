@@ -10,24 +10,16 @@
       "always_online": false
     },
     "app_home": {
-      "home_tab_enabled": false,
+      "home_tab_enabled": true,
       "messages_tab_enabled": true,
       "messages_tab_read_only_enabled": false
     },
-    "shortcuts": [
-      {
-        "name": "Prepare a conversation",
-        "type": "message",
-        "callback_id": "chief_message",
-        "description": "Review an update and prepare a private 1:1 brief"
-      }
-    ],
     "slash_commands": [
       {
         "command": "/chief",
         "url": "https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack",
-        "description": "Prepare a private 1:1 brief",
-        "usage_hint": "[short update]",
+        "description": "Prepare a 1:1, rehearse feedback or review follow-ups privately",
+        "usage_hint": "[prep | rehearse | review | notes | inbox]",
         "should_escape": false
       }
     ]
@@ -43,7 +35,12 @@
   "settings": {
     "event_subscriptions": {
       "request_url": "https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack",
-      "bot_events": ["message.im", "app_uninstalled", "tokens_revoked"]
+      "bot_events": [
+        "app_home_opened",
+        "message.im",
+        "app_uninstalled",
+        "tokens_revoked"
+      ]
     },
     "interactivity": {
       "is_enabled": true,

@@ -13,6 +13,7 @@ const bundle = await build({
   envFile: false,
   envPrefix: "CHIEF_SMOKE_PUBLIC_",
   define: {
+    "import.meta.env.VITE_SLACK_OAUTH_ENABLED": JSON.stringify("true"),
     "import.meta.env.VITE_SUPABASE_URL": JSON.stringify(api),
     "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify(
       "sb_publishable_fixture",

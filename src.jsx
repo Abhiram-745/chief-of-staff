@@ -5,11 +5,12 @@ import {
   usePrivateInbox,
 } from "./coach/Inbox.jsx";
 import { CoachEntry, CoachPanel, useDemoCoach } from "./coach/Coach.jsx";
+import { Assistant, CompareCoaching } from "./coach/Assistant.jsx";
 import { Security } from "./Security.jsx";
 import { Drafts, Digest, Routines, Playbook } from "./Routines.jsx";
 import { nextOccurrence, reviewPlan } from "./routines.js";
 import { recordOutcome, carryForward, shareText } from "./workflow.js";
-import { Account, client, Invite, SlackInbox } from "./Account.jsx";
+import { Account, client, Invite, Slack, SlackInbox } from "./Account.jsx";
 import { suggestOpening } from "./supabase/functions/slack/coaching.js";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
@@ -139,16 +140,6 @@ function demoAvatar(id, size = 32) {
     />
   );
 }
-function Slack() {
-  return (
-    <span className="slack" aria-hidden="true">
-      <i />
-      <i />
-      <i />
-      <i />
-    </span>
-  );
-}
 function Modal({ title, close, children, saving }) {
   const ref = useRef();
   useEffect(() => {
@@ -219,6 +210,46 @@ function App({
   );
   const [page, setPage] = useState("Today");
   const [panel, setPanel] = useState(slackOutcome ? { type: "connect" } : null);
+  // Slack and the dashboard use the same optimistic revision. Never swap a
+  // snapshot under an open editor or an in-flight save.
+  useEffect(() => {
+    if (!space || panel || sync !== "idle" || !inbox.pilot) return;
+    let live = true,
+      reading = false;
+    async function refresh() {
+      if (document.hidden || reading) return;
+      reading = true;
+      const before = revision.current;
+      const { data: rows, error } = await client
+        .from("manager_spaces")
+        .select("dashboard,revision")
+        .eq("manager_id", space.manager_id)
+        .eq("company_id", space.company_id)
+        .gt("revision", before);
+      reading = false;
+      if (
+        !live ||
+        error ||
+        before !== revision.current ||
+        !(rows?.[0]?.revision > before)
+      )
+        return;
+      revision.current = rows[0].revision;
+      setData(rows[0].dashboard);
+      setRecent(null);
+      inbox.refresh();
+    }
+    refresh();
+    const timer = setInterval(refresh, 15000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("focus", refresh);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("focus", refresh);
+    };
+  }, [space, panel, sync, inbox.pilot, inbox.refresh]);
   const [hidden, toggle] = useState(false);
   const [filter, setFilter] = useState("Open");
   const [search, setSearch] = useState("");
@@ -297,12 +328,13 @@ function App({
   function show(type, id, extra = {}) {
     setPanel({ type, person: id, ...extra });
   }
-  function prepare(m, slack = false, suggestion) {
-    show("brief", m.person, { meeting: m.id, slack, suggestion });
+  function prepare(m, slack = false, suggestion, technique) {
+    show("brief", m.person, { meeting: m.id, slack, suggestion, technique });
   }
   function finish(e) {
     e.preventDefault();
     const form = Object.fromEntries(new FormData(e.target));
+    if (inbox.pilot && !form.keepNotes) form.notes = "";
     const { recap: updated, task: follow } = recordOutcome(
       meeting,
       panel.brief,
@@ -403,16 +435,22 @@ function App({
                     {sync === "saving" ? "Saving…" : "Follow-up saved"}
                   </small>
                 )}
-                {space && canScheduleReminder(t, meetings, inbox.rows) && (
-                  <button
-                    aria-label={"Set reminder for " + t.text}
-                    onClick={() =>
-                      show("inbox", undefined, { reminderId: t.id })
-                    }
-                  >
-                    Set reminder
-                  </button>
-                )}
+                {space &&
+                  canScheduleReminder(
+                    t,
+                    meetings,
+                    inbox.rows,
+                    inbox.preferences?.zone || undefined,
+                  ) && (
+                    <button
+                      aria-label={"Set reminder for " + t.text}
+                      onClick={() =>
+                        show("inbox", undefined, { reminderId: t.id })
+                      }
+                    >
+                      Set reminder
+                    </button>
+                  )}
                 <button onClick={() => show("carry", t.person, { task: t.id })}>
                   Carry forward
                 </button>
@@ -614,7 +652,7 @@ function App({
             onClick={() => show(space ? "connect" : "slack")}
           >
             {art("connections")}
-            {space ? "Slack saves" : "Slack demo"}
+            {space ? "Slack connection" : "Slack demo"}
           </button>
           <h4 className="shell-label">{space ? "Access" : "Support"}</h4>
           {space ? (
@@ -853,6 +891,11 @@ function App({
                   go={go}
                 />
               )}
+              {page === "Playbook" &&
+                inbox.pilot &&
+                space.companies.owner_id === space.manager_id && (
+                  <CompareCoaching coach={inbox.coach} />
+                )}
             </>
           )}
         </article>
@@ -944,6 +987,8 @@ function App({
           {panel.type === "invite" && <Invite company={space.company_id} />}
           {panel.type === "connect" && (
             <SlackInbox
+              manager={space.manager_id}
+              coaching={inbox}
               company={space.company_id}
               companyName={space.companies.name}
               people={people}
@@ -1220,17 +1265,20 @@ function App({
                     onSubmit={(e) => {
                       e.preventDefault();
                       const brief = e.target.elements.brief.value;
+                      if (e.nativeEvent.submitter?.value === "finish") {
+                        show("finish", person.id, {
+                          meeting: meeting.id,
+                          brief,
+                          technique: panel.technique,
+                        });
+                        return;
+                      }
                       save({
                         meetings: meetings.map((m) =>
                           m === meeting ? { ...m, brief } : m,
                         ),
                       });
-                      if (e.nativeEvent.submitter?.value === "finish")
-                        show("finish", person.id, {
-                          meeting: meeting.id,
-                          brief,
-                        });
-                      else close();
+                      close();
                     }}
                   >
                     <label>
@@ -1262,12 +1310,20 @@ function App({
                         Suggest a new opening
                       </button>
                     )}
-                    <details>
-                      <summary>
-                        Coaching guide · Talking through a blocker
-                      </summary>
-                      {practice}
-                    </details>
+                    {inbox.pilot ? (
+                      <Assistant
+                        {...{ inbox, meeting }}
+                        initial={panel.technique}
+                        revision={revision.current}
+                      />
+                    ) : (
+                      <details>
+                        <summary>
+                          Coaching guide · Talking through a blocker
+                        </summary>
+                        {practice}
+                      </details>
+                    )}
                     <div className="actions">
                       <button className="outline">Save draft</button>
                       <button className="blue" value="finish">
@@ -1290,8 +1346,25 @@ function App({
                   placeholder="What did you learn?"
                 />
               </label>
-              <TaskFields person={person} />
-              <p>This completes the 1:1 and saves a private follow-up.</p>
+              {inbox.pilot && (
+                <>
+                  <label className="shareField">
+                    <input name="keepNotes" type="checkbox" />
+                    Save these notes in my private recap
+                  </label>
+                  <Assistant
+                    {...{ inbox, meeting }}
+                    mode="draft"
+                    initial={panel.technique}
+                    revision={revision.current}
+                  />
+                </>
+              )}
+              <TaskFields person={person} review={inbox.pilot} />
+              <p>
+                Confirm to complete the 1:1 and save the opening and private
+                follow-up. No reminder or message will be sent.
+              </p>
               <button className="blue">Complete 1:1</button>
             </form>
           )}
@@ -1538,7 +1611,7 @@ function ShareTask({ task, owner }) {
     </>
   );
 }
-function TaskFields({ task, person }) {
+function TaskFields({ task, person, review = false }) {
   return (
     <>
       <label>
@@ -1554,7 +1627,12 @@ function TaskFields({ task, person }) {
       </label>
       <label>
         Owner
-        <select name="owner" defaultValue={task?.owner}>
+        <select
+          name="owner"
+          required
+          defaultValue={task?.owner || (review ? "" : "Me")}
+        >
+          {review && <option value="">Choose an owner</option>}
           <option>Me</option>
           <option value="Report">{person.name}</option>
         </select>
@@ -1565,7 +1643,7 @@ function TaskFields({ task, person }) {
           name="date"
           type="date"
           required
-          defaultValue={task?.date || day(1)}
+          defaultValue={task?.date || (review ? "" : day(1))}
         />
       </label>
     </>

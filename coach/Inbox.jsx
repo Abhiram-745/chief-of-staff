@@ -1,36 +1,53 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { art } from "../Artwork.jsx";
 import { ArrowRight, LockKeyhole } from "lucide-react";
-import { exercises } from "./playbook.js";
+import { playbook } from "../supabase/functions/_shared/pilot.js";
+import { Assistant } from "./Assistant.jsx";
+import { Preferences, browserZone, wallTime } from "./Preferences.jsx";
 
-const blocker = exercises.find(([id]) => id === "blocker");
-const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-const stamp = (value) =>
+const stamp = (value, timeZone) =>
   new Date(value).toLocaleString(undefined, {
+    timeZone,
     dateStyle: "medium",
     timeStyle: "short",
-  });
+  }) +
+  " · " +
+  timeZone;
 const ownerName = (owner, name) => (owner === "Me" ? "Me" : name);
 
 // Read-only refresh. Nothing in this component drives the delivery clock.
 export function usePrivateInbox(client, target) {
   const [rows, setRows] = useState(null);
+  const [preferences, setPreferences] = useState(null);
+  const [pilot, setPilot] = useState(false);
   const [error, setError] = useState(false);
   const sequence = useRef(0);
   const refresh = useCallback(async () => {
     if (!target) return;
     const call = ++sequence.current;
     try {
-      const { data, error } = await client.rpc("coach_inbox", { target });
+      const [{ data, error }, access] = await Promise.all([
+        client.rpc("coach_inbox", { target }),
+        client.rpc("pilot_access", { target }),
+      ]);
       if (error) throw error;
       if (!Array.isArray(data)) throw Error();
+      const prefs =
+        access.data === true
+          ? await client.rpc("coach_preferences", { target })
+          : null;
+      if (prefs?.error) throw prefs.error;
       if (call === sequence.current) {
         setRows(data);
+        setPreferences(prefs?.data || null);
+        setPilot(access.data === true);
         setError(false);
       }
     } catch (err) {
       if (call === sequence.current) {
         setRows(null);
+        setPilot(false);
+        setPreferences(null);
         setError(err?.code === "PGRST202" ? "unavailable" : true);
       }
     }
@@ -42,11 +59,13 @@ export function usePrivateInbox(client, target) {
       if (!document.hidden) refresh();
     };
     document.addEventListener("visibilitychange", check);
-    const interval = setInterval(check, 60000);
+    window.addEventListener("focus", check);
+    const interval = setInterval(check, 30000);
     return () => {
       sequence.current++;
       clearInterval(interval);
       document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
     };
   }, [target, refresh]);
   async function command(kind, source, operation, details = {}) {
@@ -60,12 +79,39 @@ export function usePrivateInbox(client, target) {
     if (error) throw Error();
     await refresh();
   }
+  async function coach(request) {
+    if (!pilot) throw Error();
+    const { data, error } = await client.functions.invoke("slack/coach", {
+      body: { ...request, target },
+      timeout: 25000,
+    });
+    if (error || !data) throw Error();
+    return data;
+  }
+  async function preferencesSave(settings) {
+    const { data, error } = await client.rpc("coach_preferences", {
+      target,
+      settings,
+    });
+    if (error || !data) throw Error();
+    sequence.current++;
+    setPreferences(data);
+    return data;
+  }
   return {
     rows,
+    pilot,
+    preferences,
+    preferencesSave,
+    coach,
     error,
     refresh,
     command,
-    unread: rows?.filter((r) => r.delivered && !r.opened).length || 0,
+    unread: new Set(
+      rows
+        ?.filter((r) => r.delivered && !r.opened)
+        .map((r) => r.digestDay || r.kind + ":" + r.source),
+    ).size,
   };
 }
 
@@ -75,9 +121,11 @@ export function InboxNotice({ inbox, open }) {
   const title =
     inbox.unread > 1
       ? inbox.unread + " new coach notifications"
-      : first.kind === "brief"
-        ? "Your 1:1 brief is ready"
-        : "You have a private reminder";
+      : first.digestDay
+        ? "Your daily digest is ready"
+        : first.kind === "brief"
+          ? "Your 1:1 brief is ready"
+          : "You have a private reminder";
   return (
     <div className="coachEntry" role="status">
       <button onClick={open}>
@@ -92,13 +140,13 @@ export function InboxNotice({ inbox, open }) {
   );
 }
 
-export function canScheduleReminder(t, meetings, rows) {
+export function canScheduleReminder(t, meetings, rows, zone = browserZone) {
   return (
     rows &&
     !t.done &&
     t.meetingId &&
     !rows.some((r) => r.kind === "reminder" && r.source === t.id) &&
-    new Date(t.date + "T23:59:59") > new Date() &&
+    t.date >= wallTime(zone).slice(0, 10) &&
     meetings.some(
       (m) => m.finished && m.id === t.meetingId && m.person === t.person,
     )
@@ -106,6 +154,7 @@ export function canScheduleReminder(t, meetings, rows) {
 }
 
 function Schedule({
+  inbox,
   kind,
   items,
   people,
@@ -116,6 +165,8 @@ function Schedule({
 }) {
   const brief = kind === "brief";
   const [id, select] = useState("");
+  const [source, applied] = useState(null);
+  const zone = inbox.preferences?.zone || browserZone;
   const item = items.find((i) => i.id === id) || items[0];
   if (!item) return null;
   const name = people[item.person].name;
@@ -134,7 +185,13 @@ function Schedule({
       {!focused && (
         <label>
           {brief ? "Upcoming 1:1" : "Agreed follow-up"}
-          <select value={item.id} onChange={(e) => select(e.target.value)}>
+          <select
+            value={item.id}
+            onChange={(e) => {
+              select(e.target.value);
+              applied(null);
+            }}
+          >
             {items.map((i) => (
               <option key={i.id} value={i.id}>
                 {people[i.person].name} ·{" "}
@@ -164,12 +221,14 @@ function Schedule({
               );
               return form.question.reportValidity();
             }
-          } else if (new Date(item.date + "T" + fields.time) <= new Date()) {
+          } else if (item.date + "T" + fields.time <= wallTime(zone)) {
             form.time.setCustomValidity("Choose a time later today.");
             return form.time.reportValidity();
           }
           onSubmit(kind, item.id, "schedule", {
             ...fields,
+            ...source,
+            version: inbox.preferences?.version,
             zone,
             confirmed: true,
             revision,
@@ -179,9 +238,15 @@ function Schedule({
         {brief ? (
           <>
             <p>
-              Get one scripted brief 30 minutes before this 1:1. If it starts
-              sooner, the next check will prepare it.
+              Get one private brief 30 minutes before this 1:1. If it starts
+              sooner, the next check will deliver it.
             </p>
+            <Assistant
+              {...{ inbox, revision }}
+              meeting={item}
+              mode="schedule"
+              onApply={applied}
+            />
             <label>
               Confirmed prior commitment
               <textarea
@@ -203,6 +268,16 @@ function Schedule({
                 placeholder="Is anything still waiting on a decision?"
               />
             </label>
+            {inbox.pilot && (
+              <label>
+                Opening to deliver
+                <textarea
+                  name="opening"
+                  maxLength={600}
+                  placeholder="Optional · leave blank for a playbook opening"
+                />
+              </label>
+            )}
             <small>
               End the question with a question mark. Only you can see this
               brief. Times use {zone}.
@@ -255,7 +330,8 @@ export function PrivateInbox({
   prepare,
   show,
 }) {
-  const { rows, error, refresh, command } = inbox;
+  const { rows, error, refresh, command, preferences } = inbox;
+  const zone = preferences?.zone || browserZone;
   const [pending, busy] = useState(false);
   const [focus, setFocus] = useState(reminderId);
   const [notice, inform] = useState("");
@@ -309,20 +385,24 @@ export function PrivateInbox({
     .filter(
       (m) =>
         !m.finished &&
-        new Date(m.date + "T" + m.start) > new Date() &&
+        m.date + "T" + m.start > wallTime(zone) &&
         available("brief", m.id),
     )
     .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
-  const actions = tasks.filter((t) => canScheduleReminder(t, meetings, rows));
+  const actions = tasks.filter((t) =>
+    canScheduleReminder(t, meetings, rows, zone),
+  );
   const selected = actions.find((t) => t.id === focus);
   const header = (
     <>
       <div className="line">
         <small>
-          <LockKeyhole /> Only you · In-app
+          <LockKeyhole /> Only you ·{" "}
+          {preferences?.paused ? "Paused" : preferences?.zone || "In-app"}
         </small>
         <button onClick={refresh}>Refresh</button>
       </div>
+      {preferences && <Preferences inbox={inbox} />}
       {notice && (
         <p role="status" className="inboxSuccess">
           {notice}
@@ -346,7 +426,7 @@ export function PrivateInbox({
               focused
               kind="reminder"
               items={[selected]}
-              {...{ people, meetings, revision }}
+              {...{ people, meetings, revision, inbox }}
               onSubmit={run}
             />
           ) : (
@@ -367,73 +447,95 @@ export function PrivateInbox({
     <div className="privateInbox">
       {header}
       <fieldset disabled={pending} className="coachFields">
-        {delivered.map((r) => {
+        {delivered.map((r, i) => {
           const brief = r.kind === "brief";
+          const method = playbook[r.inputs.technique] || playbook.blocker;
           const meeting = brief && meetings.find((m) => m.id === r.source);
           const task = !brief && tasks.find((t) => t.id === r.source);
           return (
-            <div
-              className="coachBox"
-              data-notification={r.kind}
-              data-unread={!r.opened}
-              key={r.kind + r.source}
-            >
-              <small>
-                {!r.opened && <b>New · </b>}
-                {stamp(r.delivered)}
-              </small>
-              <h3>
-                {brief ? "1:1 brief" : "Private reminder"} · {r.name}
-              </h3>
-              {brief && (
-                <>
-                  <small>Scripted playbook · {blocker[1]}</small>
-                  <p>
-                    <b>Confirmed</b>
-                    <br />
-                    {r.inputs.commitment}
-                  </p>
-                  <p>
-                    <b>Open question</b>
-                    <br />
-                    {r.inputs.question}
-                  </p>
-                  <b>Try opening with</b>
-                </>
+            <React.Fragment key={r.kind + r.source}>
+              {r.digestDay && r.digestDay !== delivered[i - 1]?.digestDay && (
+                <h3>Daily digest · {r.digestDay}</h3>
               )}
-              <p>{r.message}</p>
-              {brief ? (
-                <small>{blocker[4]}</small>
-              ) : (
+              <div
+                className="coachBox"
+                data-notification={r.kind}
+                data-unread={!r.opened}
+                key={r.kind + r.source}
+              >
                 <small>
-                  Owner · {ownerName(r.inputs.owner, r.name)} · Due{" "}
-                  {stamp(r.due)}
+                  {!r.opened && <b>New · </b>}
+                  {stamp(r.delivered, r.zone)}
                 </small>
-              )}
-              <div className="controls">
-                {meeting && !meeting.finished && (
-                  <button
-                    className="outline"
-                    onClick={() => prepare(meeting, false, r.message)}
-                  >
-                    Open 1:1
-                  </button>
+                <h3>
+                  {brief ? "1:1 brief" : "Private reminder"} · {r.name}
+                </h3>
+                {brief && (
+                  <>
+                    <small>
+                      {r.inputs.origin === "openai"
+                        ? "AI-assisted · reviewed"
+                        : r.inputs.origin === "demo"
+                          ? "Demo fallback"
+                          : "Playbook"}{" "}
+                      · {method.title}
+                    </small>
+                    {r.inputs.goal && (
+                      <p>
+                        <b>Recorded goal</b>
+                        <br />
+                        {r.inputs.goal}
+                      </p>
+                    )}
+                    <p>
+                      <b>Confirmed</b>
+                      <br />
+                      {r.inputs.commitment}
+                    </p>
+                    <p>
+                      <b>Open question</b>
+                      <br />
+                      {r.inputs.question}
+                    </p>
+                    <b>Try opening with</b>
+                  </>
                 )}
-                {task && !task.done && (
-                  <button
-                    className="outline"
-                    onClick={() => show("task", task.person, { task: task.id })}
-                  >
-                    Open follow-up
-                  </button>
+                <p>{r.message}</p>
+                {brief ? (
+                  <small>{method.next}</small>
+                ) : (
+                  <small>
+                    Owner · {ownerName(r.inputs.owner, r.name)} · Due{" "}
+                    {stamp(r.due, r.zone)}
+                  </small>
                 )}
-                {!r.opened && (
-                  <button onClick={() => run(r.kind, r.source, "read")}>
-                    Mark read
-                  </button>
-                )}
+                <div className="controls">
+                  {meeting && !meeting.finished && (
+                    <button
+                      className="outline"
+                      onClick={() => prepare(meeting, false, r.message)}
+                    >
+                      Open 1:1
+                    </button>
+                  )}
+                  {task && !task.done && (
+                    <button
+                      className="outline"
+                      onClick={() =>
+                        show("task", task.person, { task: task.id })
+                      }
+                    >
+                      Open follow-up
+                    </button>
+                  )}
+                  {!r.opened && (
+                    <button onClick={() => run(r.kind, r.source, "read")}>
+                      Mark read
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
+            </React.Fragment>
           );
         })}
         {!delivered.length && (
@@ -447,14 +549,14 @@ export function PrivateInbox({
           key={JSON.stringify(upcoming.map((m) => m.id))}
           kind="brief"
           items={upcoming}
-          {...{ people, meetings, revision }}
+          {...{ people, meetings, revision, inbox }}
           onSubmit={run}
         />
         <Schedule
           key={JSON.stringify(actions.map((t) => t.id))}
           kind="reminder"
           items={actions}
-          {...{ people, meetings, revision }}
+          {...{ people, meetings, revision, inbox }}
           onSubmit={run}
         />
         {!actions.length && !upcoming.length && !schedules.length && (
@@ -467,7 +569,8 @@ export function PrivateInbox({
           <div className="inboxSchedule" key={r.kind + r.source}>
             <b>{r.kind === "brief" ? "Brief for " + r.name : r.inputs.text}</b>
             <small>
-              {r.status} · {stamp(r.due)}
+              {r.status === "pending" && r.snoozed ? "Snoozed" : r.status} ·{" "}
+              {stamp(r.snoozed || r.due, r.zone)}
               {r.kind === "reminder" &&
                 " · Owner · " + ownerName(r.inputs.owner, r.name)}
             </small>
@@ -484,6 +587,11 @@ export function PrivateInbox({
                 >
                   {r.status === "paused" ? "Resume" : "Pause"}
                 </button>
+                {r.status === "pending" && !r.snoozed && (
+                  <button onClick={() => run(r.kind, r.source, "snooze")}>
+                    Snooze 15 min
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     if (confirm("Cancel permanently for this item?"))

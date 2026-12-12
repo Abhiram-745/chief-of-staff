@@ -312,7 +312,7 @@ export function Playbook({ data, save, future, prepare, go }) {
               <button
                 className="blue"
                 disabled={!selected || !draft.trim()}
-                onClick={() => prepare(selected, false, draft.trim())}
+                onClick={() => prepare(selected, false, draft.trim(), id)}
               >
                 Review in brief
               </button>

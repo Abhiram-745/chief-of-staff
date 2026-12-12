@@ -730,6 +730,46 @@ dialog .actions {
   display: block;
   margin-top: 5px;
 }
+.connection .pilotConnected {
+  color: #166146;
+}
+.pilotConnected::before {
+  content: "";
+  display: inline-block;
+  background: #289568;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin: 0 6px 1px 0;
+}
+.slackLaunch {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  border-radius: 9px;
+  min-height: 42px;
+  background: white;
+  color: #242936;
+  font-weight: 600;
+  text-decoration: none;
+  margin-right: auto;
+}
+.slackLaunch:hover {
+  background: #f6f8fb;
+}
+dialog .actions:has(.slackLaunch) {
+  flex-wrap: wrap;
+  align-items: center;
+}
+dialog .actions:has(.slackLaunch) .blue {
+  margin-top: 0;
+}
+@media (max-width: 520px) {
+  .actions .slackLaunch {
+    width: 100%;
+    min-height: 44px;
+  }
+}
 .intro h1,
 .connection,
 .lesson {

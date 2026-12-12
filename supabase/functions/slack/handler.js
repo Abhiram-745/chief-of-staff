@@ -1,4 +1,5 @@
-import { suggestOpening } from "./coaching.js";
+import { interact, isWrite, publishHome } from "./interactions.js";
+import { menu } from "./views.js";
 
 const encoder = new TextEncoder();
 const text = (value) => ({ type: "plain_text", text: value, emoji: false });
@@ -34,80 +35,109 @@ async function verified(body, headers, secret) {
   );
 }
 
-function input(id, label, value, limit, optional = false) {
-  const element = {
-    type: "plain_text_input",
-    action_id: "content",
-    multiline: true,
-    max_length: limit,
-  };
-  if (value) element.initial_value = value.slice(0, limit);
-  return { type: "input", block_id: id, label: text(label), optional, element };
-}
+const linkPattern = /^link\s+([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i;
+const actorPattern = /^U[A-Z0-9]{1,31}$/;
+const dmPattern = /^D[A-Z0-9]{1,31}$/;
 
-function prepView(update) {
-  return {
-    type: "modal",
-    callback_id: "chief_prepare",
-    title: text("Prepare a conversation"),
-    submit: text("Prepare brief"),
-    close: text("Cancel"),
-    blocks: [
+async function eventRequest(payload, team, backend) {
+  const { event, event_id: receipt, event_time } = payload;
+  if (!/^[A-Za-z0-9]{1,80}$/.test(receipt || "") || !event) return denied();
+  if (["tokens_revoked", "app_uninstalled"].includes(event.type)) {
+    const bot_ids = event.type === "tokens_revoked" ? event.tokens?.bot : null;
+    if (
+      !Number.isSafeInteger(event_time) ||
+      (event.type === "tokens_revoked" &&
+        (!Array.isArray(bot_ids) || !bot_ids.length))
+    )
+      return ack();
+    await backend.revoke({ workspace: team, receipt, event_time, bot_ids });
+    return ack();
+  }
+  if (
+    !actorPattern.test(event.user || "") ||
+    event.bot_id ||
+    event.subtype ||
+    payload.is_ext_shared_channel ||
+    event.is_ext_shared_channel
+  )
+    return ack();
+  if (event.type === "app_home_opened" && event.tab === "home") {
+    const s = await backend.route(team, event.user, receipt);
+    if (s && !s.duplicate) s.background(publishHome(s));
+    return ack();
+  }
+  if (
+    event.type !== "message" ||
+    event.channel_type !== "im" ||
+    !dmPattern.test(event.channel || "") ||
+    typeof event.text !== "string" ||
+    !event.text.trim()
+  )
+    return ack();
+
+  const update = event.text.trim();
+  const code = linkPattern.exec(update)?.[1];
+  const save = /^save:/i.test(update);
+  const excerpt = save && update.slice(5).trim();
+  const operation = code
+    ? "link"
+    : excerpt && excerpt.length <= 1200
+      ? "save"
+      : null;
+  // Pairing and deliberate saves claim the receipt inside the SQL transaction.
+  // Ordinary DMs and commands never transfer the message text into storage.
+  const s = await backend.route(team, event.user, operation ? null : receipt);
+  if (!s || s.duplicate) return ack();
+  let blocks;
+  if (operation) {
+    const ok = await s.command(receipt, operation, code || excerpt);
+    if (ok === null) return ack();
+    blocks = [
       section(
-        "Review the excerpt and remove private details. Your brief opens here. Use fictional data in this pilot.",
+        !ok
+          ? "Check your account and generate a fresh link code in Slack inbox. Use only your own code."
+          : code
+            ? "Linked. Open Home or use /chief to prepare a 1:1, rehearse feedback or review follow-ups."
+            : "Saved to your private Slack inbox on the dashboard.",
       ),
-      input("update", "What happened?", update, 1200),
-      input("goal", "What did you agree on?", "", 400, true),
-    ],
-  };
-}
-function briefBlocks(update, goal) {
-  return [
-    section("Update shared for this conversation\n" + update),
-    section(
-      goal
-        ? "Agreed goal\n" + goal
-        : "Start by checking what you both agreed to.",
-    ),
-    section("Suggested opening\n" + suggestOpening(update, goal)),
-    section(
-      "Before you finish, agree on one action, who owns it and when you’ll check back.",
-    ),
-  ];
-}
-function submit(view) {
-  const values = view.state?.values;
-  const update = values?.update?.content?.value?.trim();
-  const goal = values?.goal?.content?.value?.trim() || "";
-  if (!update || update.length > 1200)
-    return Response.json({
-      response_action: "errors",
-      errors: { update: "Enter a short update." },
-    });
-  if (goal.length > 400)
-    return Response.json({
-      response_action: "errors",
-      errors: { goal: "Shorten the goal to 400 characters." },
-    });
-  return Response.json({
-    response_action: "push",
-    view: {
-      type: "modal",
-      title: text("Your 1:1 brief"),
-      close: text("Back"),
-      blocks: briefBlocks(update, goal),
-    },
-  });
+    ];
+  } else if (!s.link || /^link(?:\s|$)/i.test(update)) {
+    blocks = menu(s, null).blocks;
+  } else if (save) {
+    blocks = [section("Send 1–1,200 characters after “save:”.")];
+  } else {
+    blocks = [
+      section(
+        "Choose a private coaching task below. I haven’t saved this message. To keep an update in your dashboard inbox, send “save: UPDATE”.",
+      ),
+      ...menu(s, await s.read("home")).blocks,
+    ];
+  }
+  // The only chat destination is the originating one-to-one bot conversation.
+  s.background(
+    s.call("chat.postMessage", {
+      channel: event.channel,
+      text: "Chief of Staff · Private coaching",
+      blocks,
+      unfurl_links: false,
+      unfurl_media: false,
+      mrkdwn: false,
+    }),
+  );
+  return ack();
 }
 
 export function slackHandler(config, backend) {
   return async (request) => {
     if (request.method !== "POST")
       return new Response("POST required", { status: 405 });
-    if (!config.secret || !config.app)
+    if (!config.secret || !config.app || !config.team)
       return new Response("Setup required", { status: 503 });
     const body = await request.text();
-    if (!(await verified(body, request.headers, config.secret)))
+    if (
+      body.length > 256000 ||
+      !(await verified(body, request.headers, config.secret))
+    )
       return denied();
     let payload;
     try {
@@ -122,161 +152,73 @@ export function slackHandler(config, backend) {
     } catch {
       return new Response("Malformed payload", { status: 400 });
     }
-    if (!payload || typeof payload !== "object") return denied();
+    if (
+      !payload ||
+      typeof payload !== "object" ||
+      (payload.authorizations &&
+        (!Array.isArray(payload.authorizations) ||
+          payload.authorizations.some((a) => !a)))
+    )
+      return denied();
+    const team = payload.team_id || payload.team?.id;
+    if (
+      [
+        team,
+        payload.team?.id,
+        payload.event?.team,
+        payload.event?.user_team,
+        payload.user?.team_id,
+        payload.view?.team_id,
+        payload.view?.app_installed_team_id,
+        payload.context_team_id,
+      ].some((t) => t != null && t !== config.team) ||
+      [
+        payload.api_app_id,
+        payload.view?.app_id,
+        ...(payload.authorizations || []).map((a) => a.api_app_id),
+      ].some((a) => a != null && a !== config.app) ||
+      payload.authorizations?.some(
+        (a) => a.team_id && a.team_id !== config.team,
+      ) ||
+      payload.is_enterprise_install === true
+    )
+      return denied();
     if (
       payload.type === "url_verification" &&
       typeof payload.challenge === "string"
     )
       return Response.json({ challenge: payload.challenge });
-    const team = payload.team_id || payload.team?.id;
-    if (payload.api_app_id !== config.app || !/^T[A-Z0-9]+$/.test(team || ""))
+    if (payload.api_app_id !== config.app || team !== config.team)
       return denied();
-    if (payload.type === "event_callback") {
-      const event = payload.event;
-      if (!/^[A-Za-z0-9]+$/.test(payload.event_id || "")) return denied();
-      if (["tokens_revoked", "app_uninstalled"].includes(event?.type)) {
-        const bot_ids =
-          event.type === "tokens_revoked" ? event.tokens?.bot : null;
-        if (
-          !Number.isSafeInteger(payload.event_time) ||
-          (event.type === "tokens_revoked" &&
-            (!Array.isArray(bot_ids) || !bot_ids.length))
-        )
-          return ack();
-        await backend.revoke({
-          workspace: team,
-          receipt: payload.event_id,
-          event_time: payload.event_time,
-          bot_ids,
-        });
-        return ack();
-      }
-      if (
-        event?.type !== "message" ||
-        event.channel_type !== "im" ||
-        !event.channel?.startsWith("D") ||
-        event.bot_id ||
-        event.subtype ||
-        !/^U[A-Z0-9]+$/.test(event.user || "") ||
-        payload.is_ext_shared_channel ||
-        !payload.event_id
-      )
-        return ack();
-      const update = typeof event.text === "string" && event.text.trim();
-      if (!update) return ack();
-      const services = await backend.route(
-        team,
-        event.user,
-        linkPattern.test(update),
-      );
-      if (!services) return ack();
-      let reply;
-      try {
-        reply = await directReply(
-          services,
-          payload.event_id,
-          event.user,
-          update,
-        );
-      } catch {
-        // A failed transaction can be retried safely by Slack.
-        return new Response("Receipt unavailable", { status: 503 });
-      }
-      if (reply) {
-        services.background(
-          services
-            .call("chat.postMessage", {
-              channel: event.channel,
-              text: "Chief of Staff · Private coaching",
-              blocks: reply,
-              unfurl_links: false,
-              unfurl_media: false,
-            })
-            .catch(() => console.error("Slack DM delivery failed")),
-        );
-      }
-      return ack();
-    }
-    const actor = payload.user_id || payload.user?.id;
-    if (!/^U[A-Z0-9]+$/.test(actor || "")) return denied();
-    const services = await backend.route(team, actor, false);
-    if (!services) return denied();
-    const hash = await crypto.subtle.digest("SHA-256", encoder.encode(body));
-    if (
-      !(await services.claim(
-        "interaction:" + btoa(String.fromCharCode(...new Uint8Array(hash))),
-      ))
-    )
-      return ack();
-    if (
-      payload.type === "view_submission" &&
-      payload.view?.callback_id === "chief_prepare"
-    )
-      return submit(payload.view);
-    const shortcut =
-      payload.type === "message_action" &&
-      payload.callback_id === "chief_message";
-    if (!shortcut && payload.command !== "/chief") return denied();
-    if (!payload.trigger_id) return denied();
-    // Unapproved channels can open a blank form, but their content stays out of the brief.
-    const permitted =
-      config.channels.includes(payload.channel?.id) &&
-      payload.channel.id.startsWith("C") &&
-      !payload.is_ext_shared_channel;
-    const update = shortcut
-      ? permitted
-        ? payload.message?.text
-        : ""
-      : payload.text;
     try {
-      await services.call("views.open", {
-        trigger_id: payload.trigger_id,
-        view: prepView(update || ""),
-      });
-      return ack();
+      if (payload.type === "event_callback")
+        return await eventRequest(payload, team, backend);
+      const actor = payload.user_id || payload.user?.id;
+      if (!actorPattern.test(actor || "") || payload.is_ext_shared_channel)
+        return denied();
+      const slash = payload.command === "/chief" && !payload.type;
+      const action =
+        payload.type === "block_actions" &&
+        payload.actions?.length === 1 &&
+        (["home", "modal"].includes(payload.view?.type) ||
+          dmPattern.test(payload.channel?.id || ""));
+      const submit =
+        payload.type === "view_submission" && payload.view?.type === "modal";
+      if (!(slash || action || submit) || (!submit && !payload.trigger_id))
+        return denied();
+      const hash = await crypto.subtle.digest("SHA-256", encoder.encode(body));
+      const receipt =
+        "interaction:" + btoa(String.fromCharCode(...new Uint8Array(hash)));
+      const s = await backend.route(
+        team,
+        actor,
+        isWrite(payload) ? null : receipt,
+      );
+      if (!s) return denied();
+      if (s.duplicate) return ack();
+      return await interact(s, payload, receipt);
     } catch {
-      return new Response("Could not open brief", { status: 502 });
+      return new Response("Request unavailable", { status: 503 });
     }
   };
-}
-
-const linkPattern = /^link\s+([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})$/i;
-async function directReply(services, receipt, sender, update) {
-  const link = linkPattern.exec(update);
-  const save = /^save:/i.test(update);
-  const excerpt = save ? update.slice(5).trim() : "";
-  if (link || (save && excerpt && excerpt.length <= 1200)) {
-    const result = await services.command(
-      receipt,
-      sender,
-      link ? "link" : "save",
-      link ? link[1] : excerpt,
-    );
-    if (result === null) return null;
-    if (link)
-      return [
-        section(
-          result
-            ? "Linked. DM “save: UPDATE” to add an item to your private dashboard inbox."
-            : "Link failed. Check your code or disconnect an existing link first.",
-        ),
-      ];
-    return [
-      section(
-        result
-          ? "Saved to your private Slack inbox in Chief of Staff. Refresh the inbox to review it."
-          : "Generate a code in Slack inbox and link this account before saving.",
-      ),
-    ];
-  }
-  // Only an opaque receipt reaches the database for ordinary messages.
-  if (!(await services.claim(receipt))) return null;
-  if (save) return [section("Send 1–1,200 characters after “save:”.")];
-  if (/^(hi|hello|help)$/i.test(update) || /^link(?:\s|$)/i.test(update))
-    return [
-      section(
-        "DM an update for a private brief. To sync, generate a code in your dashboard and DM “link CODE”. Use only your own code. Then DM “save: UPDATE” to add an item to your private inbox.",
-      ),
-    ];
-  return briefBlocks(update.slice(0, 1200), "");
 }

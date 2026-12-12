@@ -1,7 +1,22 @@
-// Prevent accidentally publishing a demo-only build to a customer origin.
+// No server credentials belong in a dashboard build, even on a private branch.
+import { APP, PROJECT } from "../supabase/functions/_shared/pilot.js";
+if (
+  Object.keys(process.env).some((name) =>
+    /^VITE_.*(?:OPENAI|SECRET|TOKEN|SERVICE_ROLE|ENCRYPTION|PRIVATE_KEY)/i.test(
+      name,
+    ),
+  )
+)
+  throw Error("Remove private settings from the dashboard build.");
+if (
+  process.env.VITE_SLACK_OAUTH_ENABLED === "true" &&
+  (process.env.VERCEL_ENV !== "preview" ||
+    (process.env.VITE_SLACK_APP_ID && process.env.VITE_SLACK_APP_ID !== APP))
+)
+  throw Error("Slack is restricted to the sandbox preview.");
 const origin = process.env.VITE_SUPABASE_URL?.replace(/\/$/, "");
 if (
-  origin !== "https://yqbpriwuamhopfjpanst.supabase.co" ||
+  origin !== PROJECT ||
   !process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.startsWith("sb_publishable_")
 ) {
   throw Error(

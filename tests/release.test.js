@@ -5,14 +5,35 @@ import { spawnSync } from "node:child_process";
 
 const london = "https://yqbpriwuamhopfjpanst.supabase.co";
 test("release rejects a missing, private or wrong-project configuration", () => {
-  const build = (url, key) =>
+  const build = (url, key, settings = {}) =>
     spawnSync(process.execPath, ["scripts/vercel-env.mjs"], {
-      env: { VITE_SUPABASE_URL: url, VITE_SUPABASE_PUBLISHABLE_KEY: key },
+      env: {
+        VITE_SUPABASE_URL: url,
+        VITE_SUPABASE_PUBLISHABLE_KEY: key,
+        ...settings,
+      },
     }).status;
   assert.equal(build(london, "sb_publishable_fixture"), 0);
   assert.notEqual(build(london, ""), 0);
   assert.notEqual(build(london, "sb_secret_fixture"), 0);
   assert.notEqual(build("https://other.example", "sb_publishable_fixture"), 0);
+  const preview = {
+    VERCEL_ENV: "preview",
+    VITE_SLACK_OAUTH_ENABLED: "true",
+    VITE_SLACK_APP_ID: "A0CRZ0Z6BC6",
+  };
+  assert.equal(build(london, "sb_publishable_fixture", preview), 0);
+  for (const wrong of [
+    { VERCEL_ENV: "production" },
+    { VITE_SLACK_APP_ID: "AOTHER" },
+    { VITE_OPENAI_KEY: "bad" },
+    { VITE_SLACK_CLIENT_SECRET: "bad" },
+  ]) {
+    assert.notEqual(
+      build(london, "sb_publishable_fixture", { ...preview, ...wrong }),
+      0,
+    );
+  }
 });
 test("Slack manifest limits scopes and callbacks to the London function", () => {
   const manifest = JSON.parse(readFileSync("slack-manifest.json", "utf8"));
@@ -24,7 +45,12 @@ test("Slack manifest limits scopes and callbacks to the London function", () => 
   assert.equal(manifest.settings.event_subscriptions.request_url, edge);
   assert.equal(manifest.settings.interactivity.request_url, edge);
   assert.equal(manifest.features.slash_commands[0].url, edge);
+  assert.equal(manifest.features.slash_commands[0].command, "/chief");
+  assert.equal(manifest.features.app_home.home_tab_enabled, true);
+  assert.equal(manifest.features.shortcuts, undefined);
+  assert.equal(manifest.settings.org_deploy_enabled, false);
   assert.deepEqual(manifest.settings.event_subscriptions.bot_events, [
+    "app_home_opened",
     "message.im",
     "app_uninstalled",
     "tokens_revoked",

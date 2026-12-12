@@ -145,7 +145,99 @@
 .inboxSetup summary {
   font-weight: 550;
 }
+.pilotAssist,
+.pilotCompare,
+.deliverySettings {
+  overflow-wrap: anywhere;
+  margin: 16px 0;
+  border: 1px solid #dce5f6;
+  border-radius: 14px;
+  padding: 15px;
+  background: #f6f9ff;
+}
+.pilotCompare {
+  background: white;
+}
+.pilotCompare summary,
+.deliverySettings summary {
+  color: #224eaf;
+  cursor: pointer;
+  font-weight: 600;
+}
+.pilotAssist small,
+.deliverySettings small {
+  display: block;
+  margin: 8px 0;
+  line-height: 1.45;
+}
+.pilotAssist .controls {
+  flex-wrap: wrap;
+  margin-top: 12px;
+  gap: 6px;
+}
+.pilotAssist button,
+.pilotCompare button {
+  background: white;
+  min-height: 40px;
+}
+.pilotAssist .coachByline {
+  color: #234da3;
+  font-weight: 600;
+}
+.pilotAssist details {
+  margin-top: 16px;
+}
+.pilotSuggestion {
+  background: white;
+  border-radius: 10px;
+  box-shadow: inset 3px 0 var(--blue);
+  padding: 13px;
+  margin: 12px 0;
+}
+.pilotSuggestion p {
+  color: #3c4864;
+  margin: 4px 0 12px;
+}
+.pilotLabel {
+  display: block;
+  color: #2353ba;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+.pilotLabel[data-source="demo"] {
+  color: #934800;
+}
+.pilotTimes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+:is(.pilotAssist, .deliverySettings, .pilotCompare)
+  :is(select, input, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+:is(.pilotAssist, .deliverySettings) .shareField {
+  flex-wrap: nowrap;
+}
+:is(.pilotAssist, .deliverySettings) input[type="checkbox"] {
+  flex-shrink: 0;
+}
 @media (max-width: 600px) {
+  .pilotAssist,
+  .deliverySettings,
+  .pilotCompare {
+    padding: 12px;
+  }
+  .pilotAssist button,
+  .pilotCompare button {
+    min-height: 44px;
+  }
+  .pilotTimes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pilotAssist :is(input, select, textarea),
+  .pilotCompare select,
   .inboxSetup :is(input, select, textarea) {
     font-size: 16px;
   }

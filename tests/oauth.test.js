@@ -9,6 +9,7 @@ const config = {
   clientSecret: "test",
   secret: "fixture",
   app: "A1",
+  team: "T1",
   key: btoa("k".repeat(32)),
   callback: "https://edge.example/slack/callback",
 };
@@ -44,10 +45,14 @@ test("OAuth gate, fixed redirect, single-use exchange, tenant-bound encryption a
       return install;
     },
     slack: async (method, args, token) => {
+      if (method === "auth.test") {
+        assert.equal(token, "private-value");
+        return { ok: true, team_id: "T1", user_id: "U1" };
+      }
       if (method === "auth.revoke") {
         assert.equal(token, "private-value");
         revoked = true;
-        return { ok: true };
+        return { ok: true, revoked: true };
       }
       exchanges++;
       return {
@@ -86,6 +91,7 @@ test("OAuth gate, fixed redirect, single-use exchange, tenant-bound encryption a
   const params = new URL((await (await post({ action: "start" })).json()).url)
     .searchParams;
   assert.equal(params.get("scope"), "commands,chat:write,im:history");
+  assert.equal(params.get("team"), config.team);
   const state = params.get("state");
   assert.notEqual(digest, state);
   const redirect = callback(
@@ -107,6 +113,9 @@ test("OAuth gate, fixed redirect, single-use exchange, tenant-bound encryption a
     unseal(config.key, { ...install, company: crypto.randomUUID() }),
   );
   const slack = services.slack;
+  services.slack = async () => ({ ok: true, revoked: false });
+  assert.equal((await post({ action: "disconnect" })).status, 502);
+  assert.ok(install);
   services.slack = async () => ({ ok: false, error: "ratelimited" });
   assert.equal((await post({ action: "disconnect" })).status, 502);
   assert.ok(install);
@@ -135,6 +144,9 @@ test("refuses unverified users and unexpected grants", async () => {
     { scope: "commands,im:history,chat:write,channels:history" },
     { is_enterprise_install: true },
     { app_id: "OTHER" },
+    { team: { id: "T2" } },
+    { authed_user: { scope: "users:read" } },
+    { incoming_webhook: {} },
     { authed_user: { access_token: "example" } },
   ]) {
     const calls = [];

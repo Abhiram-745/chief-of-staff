@@ -12,17 +12,17 @@ const inbox = [],
   seen = new Set();
 const secret = crypto.randomUUID();
 const signed = slackHandler(
-  { app: "A1", secret },
+  { app: "A1", team: "T1", secret },
   {
     route: async () => ({
-      command: async (id, actor, op, excerpt) => {
+      origin: "https://example.test",
+      command: async (id, op, excerpt) => {
         if (seen.has(id)) return null;
         assert.equal(op, "save");
         seen.add(id);
         inbox.push({ id, excerpt });
         return true;
       },
-      claim: async () => true,
       call: async () => {},
       background() {},
     }),
@@ -166,6 +166,20 @@ try {
             return reply(session());
           case "/rest/v1/rpc/coach_inbox":
             return reply([]);
+          case "/rest/v1/rpc/pilot_access":
+            return reply(true);
+          case "/rest/v1/rpc/coach_preferences":
+            return reply({
+              version: 0,
+              technique: "blocker",
+              zone: null,
+              quiet: false,
+              begins: "18:00",
+              ends: "08:00",
+              digest: false,
+              digestAt: "16:00",
+              paused: false,
+            });
           case "/rest/v1/rpc/session_ready":
             return reply(!verified || assured);
           case "/rest/v1/rpc/company_access":
@@ -197,7 +211,9 @@ try {
           case "/rest/v1/slack_inbox":
             return reply(inbox);
           case "/rest/v1/rpc/install_status":
-            return reply(installed ? { team: "T1", revoking: false } : null);
+            return reply(
+              installed ? { team: "T0CS2LJ77RS", revoking: false } : null,
+            );
           case "/rest/v1/rpc/admin_activity":
             if (owner)
               return reply([
@@ -281,7 +297,7 @@ try {
     await click("Slack inbox");
     await page.getByText("Waiting on design", { exact: true }).waitFor();
     assert.equal(await button("Disconnect workspace").count(), owner ? 1 : 0);
-    await page.locator("dialog select").selectOption("0");
+    await page.locator("dialog form.lesson select").selectOption("0");
     await click("Review update");
     assert.equal(
       await page.locator("[name=update]").inputValue(),
@@ -291,6 +307,7 @@ try {
     await page.locator("[name=brief]").fill("Opening draft");
     await click("Record outcome");
     await page.locator("[name=notes]").fill("Manager only");
+    await page.getByLabel("Save these notes in my private recap").check();
     await page.locator("[name=text]").fill("Ask for review");
     await page.locator("[name=owner]").selectOption("Report");
     await page.locator("[name=date]").fill("2020-01-01");
@@ -334,21 +351,8 @@ try {
       await page.getByText("No workspace connected").waitFor();
       assert.equal(installed, false);
       const revision = space.revision;
-      await page.getByText("Try a manual save").click();
-      await page.getByLabel("Manual command").fill("ordinary message");
-      await click("Preview save");
-      await page.getByText(/Start with save:/).waitFor();
-      await page.getByLabel("Manual command").fill("save: Private preview");
-      await click("Preview save");
-      const card = page
-        .locator("form.lesson")
-        .filter({ hasText: "Private preview" });
-      await card.locator("select").selectOption("0");
-      await card.getByRole("button", { name: "Review update" }).click();
-      assert.equal(
-        await page.locator("[name=update]").inputValue(),
-        "Private preview",
-      );
+      await button("Add to Slack").waitFor();
+      assert.equal(await page.getByText("Try a manual save").count(), 0);
       await click("Close");
       assert.equal(space.revision, revision);
     }
@@ -433,6 +437,8 @@ try {
     await click("Edit draft");
     await click("Record outcome");
     await page.locator("[name=text]").fill("Recurring meeting action");
+    await page.locator("[name=owner]").selectOption("Me");
+    await page.locator("[name=date]").fill(local[0]);
     await click("Complete 1:1");
     await ready();
     const fresh = space.dashboard.meetings.at(-1);

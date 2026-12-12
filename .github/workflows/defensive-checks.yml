@@ -35,3 +35,4 @@ jobs:
           npm test
           npm run build
           npm run smoke
+          npm run smoke:pilot

@@ -66,6 +66,8 @@ export async function closedBrowserSmoke(db, race) {
             const args = req.postDataJSON();
             assert.equal(args.target, company);
             switch (url.pathname) {
+              case "/rest/v1/rpc/pilot_access":
+                return reply(false);
               case "/rest/v1/rpc/coach_inbox":
                 return reply(await rows(args.target));
               case "/rest/v1/rpc/coach_command":

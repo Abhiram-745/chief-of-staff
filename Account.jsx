@@ -1,6 +1,13 @@
 import { SessionGate } from "./Security.jsx";
 import React, { useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
+import {
+  APP,
+  TEAM,
+  PROJECT,
+  SCOPES,
+  uuid,
+} from "./supabase/functions/_shared/pilot.js";
 
 // Strip OAuth data before initializing Supabase Auth or rendering the page.
 let slackReturn;
@@ -12,8 +19,10 @@ if (location.hash.startsWith("#slack_state=")) {
     code: params.get("slack_code") || "",
   };
 }
-const installEnabled = import.meta.env.VITE_SLACK_OAUTH_ENABLED === "true";
-const slackApp = import.meta.env.VITE_SLACK_APP_ID;
+const installEnabled =
+  import.meta.env.VITE_SLACK_OAUTH_ENABLED === "true" &&
+  (!import.meta.env.VITE_SLACK_APP_ID ||
+    import.meta.env.VITE_SLACK_APP_ID === APP);
 const manageSlack = (body) => client.functions.invoke("slack/admin", { body });
 
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -21,7 +30,7 @@ const publishable = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 export const client =
   url &&
   publishable &&
-  url.replace(/\/$/, "") === "https://yqbpriwuamhopfjpanst.supabase.co" &&
+  url.replace(/\/$/, "") === PROJECT &&
   publishable.startsWith("sb_publishable_")
     ? createClient(url, publishable)
     : null;
@@ -216,7 +225,14 @@ function Workspaces({ user, Dashboard }) {
       try {
         const pending = JSON.parse(sessionStorage.getItem("slackInstall"));
         sessionStorage.removeItem("slackInstall");
-        if (!pending || pending.state !== result.state) throw Error();
+        if (
+          !pending ||
+          pending.state !== result.state ||
+          !uuid.test(result.state) ||
+          pending.owner !== user ||
+          !(pending.expires > Date.now())
+        )
+          throw Error();
         target = pending.target;
         const { data, error } = await manageSlack({
           action: "finish",
@@ -365,23 +381,35 @@ function Workspaces({ user, Dashboard }) {
   );
 }
 
+export function Slack() {
+  return (
+    <span className="slack" aria-hidden="true">
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
 export function SlackInbox({
   company,
   companyName,
+  manager,
+  coaching,
   people,
   open,
   owner,
   outcome,
 }) {
-  const [preview, setPreview] = useState("");
   const [activity, setActivity] = useState([]);
   const [install, setInstall] = useState(null);
-  const active = install && !install.revoking;
+  const approved = coaching.pilot && (!install || install.team === TEAM);
+  const active = approved && install && !install.revoking;
   const slackUrl =
     active &&
-    slackApp &&
     "https://slack.com/app_redirect?" +
-      new URLSearchParams({ app: slackApp, team: install.team });
+      new URLSearchParams({ app: APP, team: TEAM });
   async function manage(action) {
     if (
       action === "disconnect" &&
@@ -398,13 +426,21 @@ export function SlackInbox({
         const auth = new URL(data.url);
         if (
           auth.origin !== "https://slack.com" ||
-          auth.pathname !== "/oauth/v2/authorize"
+          auth.pathname !== "/oauth/v2/authorize" ||
+          auth.searchParams.get("team") !== TEAM ||
+          auth.searchParams.get("scope") !== SCOPES.join(",") ||
+          auth.searchParams.has("user_scope") ||
+          auth.searchParams.get("redirect_uri") !==
+            PROJECT + "/functions/v1/slack/callback" ||
+          !uuid.test(auth.searchParams.get("state"))
         )
           throw Error();
         sessionStorage.setItem(
           "slackInstall",
           JSON.stringify({
             target: company,
+            owner: manager,
+            expires: Date.now() + 300000,
             state: auth.searchParams.get("state"),
           }),
         );
@@ -455,6 +491,34 @@ export function SlackInbox({
   useEffect(() => {
     refresh();
   }, [company]);
+  useEffect(() => {
+    if (!code) return;
+    let live = true;
+    const check = async () => {
+      if (document.hidden) return;
+      const { data, error } = await client
+        .from("slack_links")
+        .select("actor")
+        .eq("company_id", company)
+        .maybeSingle();
+      if (live && !error && data?.actor) {
+        setLinked(true);
+        setCode("");
+      }
+    };
+    const interval = setInterval(check, 5000);
+    const expires = setTimeout(() => {
+      setCode("");
+      setNotice("This code expired. Generate a fresh one.");
+    }, 600000);
+    window.addEventListener("focus", check);
+    return () => {
+      live = false;
+      clearTimeout(expires);
+      clearInterval(interval);
+      window.removeEventListener("focus", check);
+    };
+  }, [company, code]);
   async function connect() {
     setBusy(true);
     setNotice("");
@@ -490,29 +554,40 @@ export function SlackInbox({
           <p>{busy ? "Checking connection…" : "Status unavailable"}</p>
         ) : (
           <>
-            <small>
+            <small className={active ? "pilotConnected" : undefined}>
               {active
-                ? "Slack workspace · " + install.team
+                ? "Chief of Staff Sandbox · " + install.team
                 : install
-                  ? "Disconnect pending"
+                  ? approved
+                    ? "Disconnect pending"
+                    : "Workspace outside this pilot"
                   : "No workspace connected"}
             </small>
             {owner &&
-              (install ? (
+              (install && approved ? (
                 <button disabled={busy} onClick={() => manage("disconnect")}>
                   {active ? "Disconnect workspace" : "Retry disconnect"}
                 </button>
-              ) : installEnabled ? (
+              ) : installEnabled && approved ? (
                 <button
-                  className="blue"
+                  className="outline slackLaunch"
                   disabled={busy}
                   onClick={() => manage("start")}
                 >
-                  Add to Slack
+                  <Slack /> Add to Slack
                 </button>
               ) : (
-                <p>Installation is paused pending Slack scope approval.</p>
+                <p>
+                  Slack installation is available only to the approved sandbox
+                  company.
+                </p>
               ))}
+            {owner && !install && approved && installEnabled && (
+              <p>
+                Connect Chief of Staff Sandbox for private bot messages, App
+                Home and /chief. No channel history.
+              </p>
+            )}
             {owner && (
               <details>
                 <summary>Company activity</summary>
@@ -565,14 +640,15 @@ export function SlackInbox({
                 </h3>
                 {linked ? (
                   <p>
-                    DM the bot <strong>save: Waiting on design feedback</strong>{" "}
-                    and press Refresh. Ordinary DMs stay out of your dashboard.
+                    Open Home or type <strong>/chief</strong> to prepare a 1:1,
+                    rehearse feedback or review follow-ups. Only messages you
+                    send with <strong>save:</strong> enter this inbox.
                   </p>
                 ) : (
                   <p>
                     Generate a code here and send it directly to the Chief of
-                    Staff bot in Slack. Use only your own code. This requires an
-                    installed bot and manager access.
+                    Staff bot in Slack Messages. Use only your own code. Never
+                    post it in a channel.
                   </p>
                 )}
               </>
@@ -580,11 +656,6 @@ export function SlackInbox({
           </>
         )}
       </div>
-      {slackUrl && (
-        <a href={slackUrl} target="_blank" rel="noreferrer">
-          Open in Slack
-        </a>
-      )}
       {code && (
         <label>
           DM this command to the bot within 10 minutes
@@ -596,50 +667,30 @@ export function SlackInbox({
         </label>
       )}
       <div className="actions">
+        {slackUrl && (
+          <a
+            className="outline slackLaunch"
+            href={slackUrl}
+            target="_blank"
+            rel="noreferrer"
+          >
+            <Slack /> Open in Slack
+          </a>
+        )}
         <button disabled={busy} onClick={refresh}>
           {busy ? "Loading…" : "Refresh"}
         </button>
         {active && linked !== null && (
-          <button disabled={busy} className="outline" onClick={connect}>
+          <button
+            disabled={busy}
+            className={linked ? "outline" : "blue"}
+            onClick={connect}
+          >
             {linked ? "Unlink my account" : "Generate link code"}
           </button>
         )}
       </div>
       {notice && <p role="alert">{notice}</p>}
-      {linked === false && people.length > 0 && !preview && (
-        <details>
-          <summary>Try a manual save</summary>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const text = e.currentTarget.elements.manual.value.trim();
-              const excerpt = text.slice(5).trim();
-              if (!/^save:/i.test(text) || !excerpt || excerpt.length > 1200) {
-                setNotice("Start with save: followed by 1–1,200 characters.");
-                return;
-              }
-              setNotice("");
-              setPreview(excerpt);
-            }}
-          >
-            <p>
-              Try the workflow without connecting Slack. This preview disappears
-              when you close the inbox. Only saving the reviewed update changes
-              your private dashboard.
-            </p>
-            <label>
-              Manual command
-              <textarea
-                name="manual"
-                placeholder="save: Waiting for design feedback"
-                maxLength={1206}
-                required
-              />
-            </label>
-            <button className="outline">Preview save</button>
-          </form>
-        </details>
-      )}
       {linked && !inbox.length && !notice && (
         <p className="empty">No saved updates yet.</p>
       )}
@@ -653,66 +704,55 @@ export function SlackInbox({
           </p>
         </>
       )}
-      {(preview ? [{ id: "preview", excerpt: preview }, ...inbox] : inbox).map(
-        (item) => (
-          <form
-            key={item.id}
-            className="lesson"
-            onSubmit={(e) => {
-              e.preventDefault();
-              open(
-                Number(e.target.elements.person.value),
-                item.excerpt,
-                item.id === "preview" ? "preview" : "slack",
-              );
+      {inbox.map((item) => (
+        <form
+          key={item.id}
+          className="lesson"
+          onSubmit={(e) => {
+            e.preventDefault();
+            open(Number(e.target.elements.person.value), item.excerpt, "slack");
+          }}
+        >
+          <p>{item.excerpt}</p>
+          {people.length > 0 && (
+            <label>
+              Prepare a conversation with
+              <select required name="person" defaultValue="">
+                <option value="" disabled>
+                  Choose a person
+                </option>
+                {people.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            disabled={busy}
+            type="button"
+            onClick={async () => {
+              setBusy(true);
+              const { error } = await client
+                .from("slack_inbox")
+                .delete()
+                .eq("id", item.id);
+              if (error) {
+                setBusy(false);
+                setNotice("Unable to delete update.");
+              } else await refresh();
             }}
           >
-            {item.id === "preview" && <small>Manual preview · Unsaved</small>}
-            <p>{item.excerpt}</p>
-            {people.length > 0 && (
-              <label>
-                Prepare a conversation with
-                <select required name="person" defaultValue="">
-                  <option value="" disabled>
-                    Choose a person
-                  </option>
-                  {people.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <button
-              disabled={busy}
-              type="button"
-              onClick={async () => {
-                if (item.id === "preview") {
-                  setPreview("");
-                  return;
-                }
-                setBusy(true);
-                const { error } = await client
-                  .from("slack_inbox")
-                  .delete()
-                  .eq("id", item.id);
-                if (error) {
-                  setBusy(false);
-                  setNotice("Unable to delete update.");
-                } else await refresh();
-              }}
-            >
-              {item.id === "preview" ? "Discard preview" : "Delete from inbox"}
+            Delete from inbox
+          </button>
+          {people.length > 0 && (
+            <button disabled={busy} className="blue">
+              Review update
             </button>
-            {people.length > 0 && (
-              <button disabled={busy} className="blue">
-                Review update
-              </button>
-            )}
-          </form>
-        ),
-      )}
+          )}
+        </form>
+      ))}
     </>
   );
 }

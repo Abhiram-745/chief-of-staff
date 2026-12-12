@@ -7,7 +7,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test tests/*.test.js",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "smoke:pilot": "node scripts/pilot-smoke.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.0",
