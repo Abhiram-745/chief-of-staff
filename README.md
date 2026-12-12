@@ -54,3 +54,14 @@ The company owner selects **Slack inbox → Add to Slack**. Finish in the same t
 5. **Delete from inbox** removes the excerpt from the inbox only. The separate profile copy can be edited in People. **Unlink my account** stops future saves and keeps existing items. Receipts older than one day are removed at the next claim.
 
 The bot uses templates. Review [Slack distribution requirements](https://slack.com/terms-of-service/api) before customer rollout.
+
+## From a save to a follow-up
+
+While Slack installation is paused, sign in, add a direct report and open **Slack inbox → Try a manual save**. Enter `save: Waiting on design feedback` and choose **Preview save**. This temporary preview follows the same review path as a saved excerpt. Closing the inbox discards it. Demo data stays separate.
+
+1. Select a person, review the update and choose **Save & prepare brief**. Confirm the update and goal before saving to the private profile. Edit the opening and choose **Record outcome**.
+2. Enter private notes separately from the agreed action. Choose the owner and due date. **Complete 1:1** records a recap and a linked task together, then returns to Today.
+3. Check the task off or choose **Carry forward** to set a later date. The original agreement stays in the recap. Open the task to check that agreement. **Follow-ups → Open** shows tasks beyond the Today list.
+4. **Share…** starts empty. Select action, owner or due date and review the exact text. **Copy selected fields** writes to the system clipboard. You choose whether and where to paste it.
+
+Company owners can inspect **Slack inbox → Company activity** and disconnect the workspace. Unlinking a personal account affects just that manager. Apply `20261212110000_connection_audit.sql` through the approved migration process before releasing the activity view. It records new events only. See the [dated security checks and release gaps](SECURITY-CHECKLIST.md) for smoke tests and CI.
