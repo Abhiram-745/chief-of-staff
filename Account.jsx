@@ -4,6 +4,7 @@ import {
   externalProjects,
   sampleRoute,
 } from "./coach/Work.jsx";
+import { connectLink } from "./supabase/functions/_shared/taskLinks.js";
 import { SessionGate } from "./Security.jsx";
 import React, { useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
@@ -11,22 +12,27 @@ import {
   APP,
   teamId,
   PROJECT,
-  SCOPES,
   uuid,
 } from "./supabase/functions/_shared/pilot.js";
 
-const installEnabled =
-  import.meta.env.VITE_SLACK_OAUTH_ENABLED === "true" &&
-  (!import.meta.env.VITE_SLACK_APP_ID ||
-    import.meta.env.VITE_SLACK_APP_ID === APP);
+const installEnabled = externalProjects;
 
 // Strip OAuth data before initializing Supabase Auth or rendering the page.
 let connectionReturn;
-if (/^#(slack|linear)_state=/.test(location.hash)) {
+if (/^#(slack|linear|todoist)_state=/.test(location.hash)) {
   const params = new URLSearchParams(location.hash.slice(1));
   history.replaceState(null, "", location.pathname);
-  const provider = params.has("linear_state") ? "linear" : "slack";
-  const enabled = provider === "slack" ? installEnabled : externalProjects;
+  const provider = params.has("linear_state")
+    ? "linear"
+    : params.has("todoist_state")
+      ? "todoist"
+      : "slack";
+  const enabled =
+    provider !== "linear" &&
+    installEnabled &&
+    params.getAll(provider + "_state").length === 1 &&
+    params.getAll(provider + "_code").length === 1 &&
+    params.size === 2;
   if (!sampleRoute && !enabled) {
     // Do not resume a grant started under an older preview configuration.
     sessionStorage.removeItem(provider + "Install");
@@ -180,6 +186,16 @@ export function Account({ Dashboard }) {
     });
     return () => data.subscription.unsubscribe();
   }, []);
+  if (!client && location.pathname !== "/demo")
+    return (
+      <Shell>
+        <h1>Workspace unavailable</h1>
+        <p role="alert">
+          The dashboard connection needs to be configured. Ask your workspace
+          owner to check the preview settings.
+        </p>
+      </Shell>
+    );
   if (!client || demo)
     return <Dashboard exitDemo={client ? () => setDemo(false) : null} />;
   if (user)
@@ -239,7 +255,7 @@ function Workspaces({ user, Dashboard }) {
       if (!connectionReturn) return load();
       const { provider, ...result } = connectionReturn;
       connectionReturn = null;
-      const linear = provider === "linear";
+      const todoist = provider === "todoist";
       let target;
       try {
         const pending = JSON.parse(
@@ -248,7 +264,7 @@ function Workspaces({ user, Dashboard }) {
         sessionStorage.removeItem(provider + "Install");
         if (
           !pending ||
-          pending.state !== result.state ||
+          !uuid.test(pending.state) ||
           !uuid.test(result.state) ||
           !uuid.test(pending.target) ||
           pending.owner !== user ||
@@ -256,9 +272,15 @@ function Workspaces({ user, Dashboard }) {
         )
           throw Error();
         target = pending.target;
-        const body = { action: "finish", target, ...result };
-        const { data, error } = linear
-          ? await client.functions.invoke("slack/linear", {
+        const body = {
+          action: "finish",
+          target,
+          challenge: result.state,
+          state: pending.state,
+          code: result.code,
+        };
+        const { data, error } = todoist
+          ? await client.functions.invoke("slack/todoist", {
               body,
               timeout: 18000,
             })
@@ -266,15 +288,15 @@ function Workspaces({ user, Dashboard }) {
         if (error) throw error;
         setOutcome(
           data.connected
-            ? linear
-              ? "Linear connected. Choose the project to check below."
+            ? todoist
+              ? "Todoist connected. Choose a private project below."
               : "Workspace connected. Link your personal Slack account below."
             : "Connection cancelled.",
         );
       } catch {
         setOutcome(
-          linear
-            ? "Linear connection failed. Check access and start again."
+          todoist
+            ? "Couldn’t verify Todoist access. Cancel any pending connection and try again in one tab."
             : "Slack installation failed. Check the workspace and start again.",
         );
       }
@@ -433,6 +455,8 @@ export function SlackInbox({
   outcome,
 }) {
   const [activity, setActivity] = useState([]);
+  const [setup, setSetup] = useState(null);
+  const available = setup?.enabled && teamId.test(setup?.team || "");
   const [install, setInstall] = useState(null);
   const approved = coaching.pilot && (!install || teamId.test(install.team));
   const active = approved && install && !install.revoking;
@@ -453,33 +477,18 @@ export function SlackInbox({
       const { data, error } = await manageSlack({ action, target: company });
       if (error) throw error;
       if (action === "start") {
-        const auth = new URL(data.url);
-        if (
-          auth.origin !== "https://slack.com" ||
-          auth.username ||
-          auth.password ||
-          auth.hash ||
-          auth.pathname !== "/oauth/v2/authorize" ||
-          !auth.searchParams.get("client_id") ||
-          auth.searchParams.size !== 5 ||
-          !teamId.test(auth.searchParams.get("team")) ||
-          auth.searchParams.get("scope") !== SCOPES.join(",") ||
-          auth.searchParams.has("user_scope") ||
-          auth.searchParams.get("redirect_uri") !==
-            PROJECT + "/functions/v1/slack/callback" ||
-          !uuid.test(auth.searchParams.get("state"))
-        )
-          throw Error();
+        const url = connectLink(data.url);
+        if (!url || !uuid.test(data.state)) throw Error();
         sessionStorage.setItem(
           "slackInstall",
           JSON.stringify({
             target: company,
             owner: manager,
             expires: Date.now() + 300000,
-            state: auth.searchParams.get("state"),
+            state: data.state,
           }),
         );
-        location.assign(auth.href);
+        location.assign(url);
       } else await refresh();
     } catch {
       await refresh();
@@ -515,6 +524,10 @@ export function SlackInbox({
           .order("created_at", { ascending: false }),
       ]);
       if (link.error || items.error || status.error) throw Error();
+      if (owner && !status.data && coaching.pilot && installEnabled) {
+        const check = await manageSlack({ action: "status", target: company });
+        setSetup(check.error ? { reason: "unavailable" } : check.data);
+      } else setSetup(null);
       setActivity(events?.error ? null : events?.data || []);
       setInstall(status.data);
       work.refresh();
@@ -605,14 +618,18 @@ export function SlackInbox({
       )}
       {choosing && (
         <p className="projectReady" role="status">
-          {outcome || "Slack paired. Choose a Linear project."}
+          {"Todoist connected. Choose a private project below."}
         </p>
       )}
       {!choosing && (
         <>
           <div className="connection">
             <b>{companyName}</b>
-            {outcome && <p role="status">{outcome}</p>}
+            {outcome &&
+              !outcome.startsWith("Todoist connected.") &&
+              !(linked && outcome.startsWith("Workspace connected.")) && (
+                <p role="status">{outcome}</p>
+              )}
             {linked === null ? (
               <p>{busy ? "Checking connection…" : "Status unavailable"}</p>
             ) : (
@@ -634,7 +651,17 @@ export function SlackInbox({
                     >
                       {active ? "Disconnect workspace" : "Retry disconnect"}
                     </button>
-                  ) : installEnabled && approved ? (
+                  ) : setup?.reason === "pending" && approved ? (
+                    <>
+                      <p>
+                        Finish Slack consent in the original tab. If you closed
+                        it or the link expired, cancel before starting again.
+                      </p>
+                      <button disabled={busy} onClick={() => manage("cancel")}>
+                        Cancel Slack connection
+                      </button>
+                    </>
+                  ) : available && approved ? (
                     <button
                       className="outline slackLaunch"
                       disabled={busy}
@@ -645,14 +672,22 @@ export function SlackInbox({
                   ) : (
                     <p>
                       {approved
-                        ? "Installation is paused until the sandbox is ready. You can still prepare private 1:1s on Today."
+                        ? setup?.reason === "permissions_required"
+                          ? "Slackbot requires additional permissions. Keep the connection paused and review the app configuration."
+                          : setup?.reason === "bot_config_required"
+                            ? "Check the Slackbot configuration in Composio. Use your own app and only the three pilot bot permissions."
+                            : setup?.reason === "access_required" ||
+                                setup?.reason === "unavailable"
+                              ? "Couldn’t verify the Slackbot connection. Check the workspace setup, then refresh."
+                              : "Installation is paused until the sandbox is ready. You can still prepare private 1:1s on Today."
                         : "This workspace needs approval before you can add Slack. Ask your workspace owner about access."}
                     </p>
                   ))}
-                {owner && !install && approved && installEnabled && (
+                {owner && !install && approved && available && (
                   <p>
-                    Connect your company workspace for private bot messages, App
-                    Home and /chief. No channel history.
+                    Connect via Composio. Choose only the approved workspace{" "}
+                    <strong>{setup.team}</strong>. Allow commands and private
+                    bot messages. Decline user scopes or channel history.
                   </p>
                 )}
                 {owner && (
@@ -707,10 +742,9 @@ export function SlackInbox({
                     </h3>
                     {linked ? (
                       <p>
-                        Try <strong>/chief prep</strong> in Slack for your next
-                        1:1. Start a message to the bot with{" "}
-                        <strong>save:</strong> to keep it here. Manage quiet
-                        hours in Notifications.
+                        Use <strong>/chief</strong> to review a task or prepare
+                        a 1:1. Only messages starting with{" "}
+                        <strong>save:</strong> are saved here.
                       </p>
                     ) : (
                       <p>
@@ -761,9 +795,11 @@ export function SlackInbox({
           {notice && <p role="alert">{notice}</p>}
         </>
       )}
-      {externalProjects && active && linked && (
-        <WorkTool work={work} inbox={coaching} close={close} />
-      )}
+      {externalProjects &&
+        ((active && linked) || work.data?.status === "revoking") &&
+        !work.data?.fictional && (
+          <WorkTool work={work} inbox={coaching} close={close} />
+        )}
       {work.data?.fictional ? (
         <div className="sampleLink">
           <b>Fictional project · local test</b>
@@ -774,23 +810,7 @@ export function SlackInbox({
           </p>
           <button onClick={work.refresh}>Check sample again</button>
         </div>
-      ) : (
-        !externalProjects &&
-        approved &&
-        linked !== null &&
-        !code && (
-          <div className="sampleLink">
-            <b>Explore a fictional project</b>
-            <p>
-              Try a blocker or missed deadline in a separate sample. No work
-              account or messages involved.
-            </p>
-            <a href="/sample">
-              Open sample <span aria-hidden="true">→</span>
-            </a>
-          </div>
-        )
-      )}
+      ) : null}
       {inbox.length > 0 && (
         <>
           <h3>Saved updates</h3>

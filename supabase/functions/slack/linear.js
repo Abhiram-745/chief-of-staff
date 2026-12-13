@@ -242,11 +242,11 @@ export function linearIntegration(env, services, request, waitUntil, deliver) {
     return projectFacts(body.data.projects.nodes[0], project);
   }
 
-  async function sync(nonce) {
+  async function sync(nonce, claimed) {
     if (!uuid.test(nonce) || !key) return false;
     const lease = (operation, details = {}) =>
       services.rpc("work_lease", { nonce, operation, details });
-    const job = await lease("claim");
+    const job = claimed || (await lease("claim"));
     if (!job) return false;
     try {
       let grant = JSON.parse(

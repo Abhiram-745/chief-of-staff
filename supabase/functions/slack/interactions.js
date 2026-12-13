@@ -1,4 +1,5 @@
 import * as ui from "./views.js";
+import { nextReview } from "./card.js";
 import { playbook } from "../_shared/pilot.js";
 
 const ack = () => new Response(null, { status: 200 });
@@ -20,6 +21,8 @@ const blockText = (view, id) =>
 const pickerKinds = ["prep", "rehearse", "notes"];
 const readOps = ["pause", "snooze", "resume", "cancel", "read", "done"];
 const commands = {
+  tasks: "tasks",
+  task: "tasks",
   prep: "prep",
   prepare: "prep",
   rehearse: "rehearse",
@@ -141,7 +144,11 @@ async function navigate(s, payload, receipt) {
     });
     if (!opened?.view?.id) return;
     try {
-      const next = await loadView(s, id, {}, null, null);
+      const home = id === "tasks" ? await s.read("home") : null;
+      const next =
+        id === "tasks"
+          ? (await nextReview(s, receipt, home)) || ui.menu(s, home)
+          : await loadView(s, id, {}, null, null);
       await replace(s, opened.view.id, next, opened.view.hash);
     } catch {
       await replace(s, opened.view.id, ui.changed(), opened.view.hash);

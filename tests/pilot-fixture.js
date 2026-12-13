@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { createApp } from "../supabase/functions/slack/app.js";
-import { APP, SCOPES, PROJECT } from "../supabase/functions/_shared/pilot.js";
+import { slackbotFixture, slackConsent } from "./slackbot-fixture.js";
+import { APP, PROJECT } from "../supabase/functions/_shared/pilot.js";
 import { fixtureDatabase } from "./fixture.js";
 import { snapshot } from "./inbox-fixture.js";
 
@@ -114,14 +115,14 @@ export async function pilotFixture(database, provider = {}) {
     SLACK_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
     SLACK_SIGNING_SECRET: crypto.randomUUID(),
     SLACK_CLIENT_ID: "fixture",
-    SLACK_CLIENT_SECRET: crypto.randomUUID(),
+    COMPOSIO_API_KEY: crypto.randomUUID(),
     SUPABASE_SERVICE_ROLE_KEY: crypto.randomUUID(),
     SUPABASE_ANON_KEY: crypto.randomUUID(),
     OPENAI_API_KEY: crypto.randomUUID(),
     OPENAI_DAILY_BUDGET_CENTS: "500",
     ...provider.config,
   };
-  const token = crypto.randomUUID();
+  const bot = slackbotFixture(config, TEAM, edge, provider, calls);
   const respond = async (url, options) => {
     const { headers, body } = options;
     if (url === PROJECT + "/auth/v1/user") {
@@ -132,6 +133,16 @@ export async function pilotFixture(database, provider = {}) {
     }
     if (url.startsWith(PROJECT + "/rest/v1/rpc/")) {
       const name = url.split("/").pop();
+      if (
+        name === "pilot_health" &&
+        (headers.Authorization
+          ? headers.Authorization !==
+            "Bearer " + config.SUPABASE_SERVICE_ROLE_KEY
+          : headers.apikey !== config.SUPABASE_SERVICE_ROLE_KEY)
+      )
+        return new Response(null, { status: 403 });
+      if (name === "pilot_health")
+        return Response.json(await rpc("service", name));
       const actor =
         name === "session_ready" ? headers.Authorization.slice(7) : "service";
       assert.equal(
@@ -143,42 +154,20 @@ export async function pilotFixture(database, provider = {}) {
       const value = await rpc(actor, name, JSON.parse(body));
       return Response.json(value);
     }
+    if (url.startsWith("https://backend.composio.dev/api/v3.1/"))
+      return bot.handle(url, options);
     if (url.startsWith("https://api.linear.app/") && provider.linear)
       return provider.linear(url, options);
     if (url === "https://api.openai.com/v1/responses") {
       assert.equal(headers.Authorization, "Bearer " + config.OPENAI_API_KEY);
       const p = JSON.parse(body);
       prompts.push(p);
+      if (provider.response) return provider.response(p);
       return Response.json(
         responseFixture(p.model, examples[p.text.format.name.slice(8)]),
       );
     }
-    assert.ok(url.startsWith("https://slack.com/api/"));
-    const method = url.split("/").pop();
-    if (method === "oauth.v2.access") {
-      assert.equal(body.get("redirect_uri"), edge + "/callback");
-      assert.equal(body.get("client_secret"), config.SLACK_CLIENT_SECRET);
-      return Response.json({
-        ok: true,
-        app_id: APP,
-        team: { id: TEAM },
-        bot_user_id: "UBOT",
-        scope: SCOPES.join(","),
-        token_type: "bot",
-        access_token: token,
-      });
-    }
-    assert.equal(headers.Authorization, "Bearer " + token);
-    if (method === "auth.test")
-      return Response.json({ ok: true, team_id: TEAM, user_id: "UBOT" });
-    if (method === "auth.revoke")
-      return Response.json({ ok: true, revoked: true });
-    calls.push({ method, ...JSON.parse(body) });
-    if (provider.slack) {
-      const res = await provider.slack(calls.at(-1));
-      if (res) return res;
-    }
-    return Response.json({ ok: true, view: { id: "V123", hash: "hash" } });
+    throw Error("Unexpected external request");
   };
   const app = createApp(
     (key) => config[key] || "",
@@ -191,6 +180,7 @@ export async function pilotFixture(database, provider = {}) {
         throw e;
       }
     },
+    provider.offlineSource,
   );
   const flush = async () => {
     while (pending.length) await Promise.all(pending.splice(0));
@@ -208,28 +198,28 @@ export async function pilotFixture(database, provider = {}) {
         body: JSON.stringify({ target, ...body }),
       }),
     );
-  const install = async () => {
+  const beginInstall = async (status, id) => {
     const start = await dashboard(owner, { action: "start" });
     await flush();
-    const url = new URL((await start.json()).url);
-    assert.equal(
-      url.origin + url.pathname,
-      "https://slack.com/oauth/v2/authorize",
-    );
-    assert.equal(url.searchParams.get("team"), TEAM);
-    assert.equal(url.searchParams.get("scope"), SCOPES.join(","));
-    const state = url.searchParams.get("state");
-    const redirect = await app(
-      new Request(edge + "/callback?code=example&state=" + state),
-    );
+    assert.equal(start.status, 200);
+    const { url, state } = await start.json();
+    assert.equal(url, slackConsent);
+    assert.ok(!bot.callback.href.includes(state));
+    const redirect = await app(new Request(bot.callbackURL(status, id)));
+    assert.equal(redirect.status, 303);
     const location = new URL(redirect.headers.get("location"));
     assert.equal(location.origin, preview);
+    assert.ok(!location.href.includes(bot.account.id));
     const params = new URLSearchParams(location.hash.slice(1));
-    const finish = {
+    return {
       action: "finish",
-      state: params.get("slack_state"),
+      state,
+      challenge: params.get("slack_state"),
       code: params.get("slack_code"),
     };
+  };
+  const install = async () => {
+    const finish = await beginInstall();
     assert.equal((await dashboard(manager, finish)).status, 403);
     const connected = await dashboard(owner, finish);
     await flush();
@@ -239,8 +229,8 @@ export async function pilotFixture(database, provider = {}) {
       null,
       "select sealed from chief_private.installs",
     );
-    assert.ok(record.sealed && !record.sealed.includes(token));
-    return state;
+    assert.ok(record.sealed && !record.sealed.includes(bot.account.id));
+    return finish.state;
   };
   const signed = async (payload) => {
     const json = payload.type === "event_callback";
@@ -388,6 +378,8 @@ export async function pilotFixture(database, provider = {}) {
     app,
     signed,
     dashboard,
+    beginInstall,
+    bot,
     install,
     dm,
     pair,

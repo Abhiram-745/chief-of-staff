@@ -19,7 +19,7 @@ for (const file of readdirSync("dist/assets").filter((f) =>
   const bundle = readFileSync(join("dist/assets", file), "utf8");
   // Never echo the bundle or matching text, even on a failed assertion.
   const leaked =
-    /api\.openai\.com|api\.linear\.app|SLACK_SIGNING_SECRET|SLACK_CLIENT_SECRET|OPENAI_API_KEY|SUPABASE_SERVICE_ROLE_KEY|_TOKEN_ENCRYPTION_KEY|SLACK_REVIEWED_SEND_ENABLED|sb_secret_[A-Za-z0-9_-]{12}/.test(
+    /api\.openai\.com|backend\.composio\.dev|COMPOSIO_API_KEY|COMPOSIO_TODOIST_AUTH_CONFIG_ID|api\.linear\.app|SLACK_SIGNING_SECRET|SLACK_CLIENT_SECRET|OPENAI_API_KEY|SUPABASE_SERVICE_ROLE_KEY|_TOKEN_ENCRYPTION_KEY|SLACK_REVIEWED_SEND_ENABLED|sb_secret_[A-Za-z0-9_-]{12}/.test(
       bundle,
     );
   assert.equal(

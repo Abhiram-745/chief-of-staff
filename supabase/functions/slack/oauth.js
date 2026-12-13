@@ -1,4 +1,4 @@
-import { SCOPES as scopes, teamId, uuid } from "../_shared/pilot.js";
+import { teamId, uuid } from "../_shared/pilot.js";
 const encoder = new TextEncoder();
 const base64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const decode = (value) => Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
@@ -41,34 +41,38 @@ export async function unseal(key, { company, team, sealed }) {
     ),
   );
 }
-async function digest(state) {
+export async function digest(state) {
   return base64(await crypto.subtle.digest("SHA-256", encoder.encode(state)));
 }
 
-export function callback(request, config, provider = "slack") {
-  if (!config.origin || !config.enabled) return failure(503);
-  const params = new URL(request.url).searchParams;
-  const state = params.get("state") || "";
+export const ownerId = () =>
+  "chief_" + (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "");
+
+// The browser half never goes to Composio. The callback half is never sent
+// in the start response. A pasted link, callback URL or account ID alone
+// cannot complete the grant in either another user or another browser.
+export async function connectedRedirect(req, origin, provider) {
+  const query = new URL(req.url).searchParams;
+  const challenge = query.get("challenge"),
+    status = query.get("status");
+  const account = query.get("connected_account_id");
   if (
-    !uuid.test(state) ||
-    params.getAll("state").length !== 1 ||
-    params.getAll("code").length > 1 ||
-    (params.has("error") && params.has("code"))
+    !uuid.test(challenge) ||
+    !["success", "failed"].includes(status) ||
+    ["challenge", "status", "connected_account_id"].some(
+      (k) => query.getAll(k).length > 1,
+    ) ||
+    (status === "success" && !/^ca_[a-zA-Z0-9_-]{4,128}$/.test(account || ""))
   )
     return failure(400);
-  const code = params.get("code") || "";
-  if (code.length > 1024) return failure(400);
-  // Return through the fixed dashboard origin. The browser must still have the initiating session.
+  const hash = new URLSearchParams({
+    [provider + "_state"]: challenge,
+    [provider + "_code"]: status === "success" ? await digest(account) : "",
+  });
   return new Response(null, {
     status: 303,
     headers: {
-      Location:
-        config.origin +
-        "/#" +
-        new URLSearchParams({
-          [provider + "_state"]: state,
-          [provider + "_code"]: code,
-        }),
+      Location: origin + "/#" + hash,
       "Referrer-Policy": "no-referrer",
       "Cache-Control": "no-store",
     },
@@ -108,118 +112,115 @@ export async function dashboardRequest(request, config, services, run) {
   return response;
 }
 
+// Slack OAuth and the token exchange are handled by Composio. Only a sealed
+// connected-account reference is stored. The app signing secret remains in Edge
+// so Slack can address its own App Home, slash command and actions directly.
 export async function admin(request, config, services) {
+  const { rpc, bot } = services;
   return dashboardRequest(
     request,
     config,
     services,
-    async (actor, { target, action, state, code }) => {
-      const manage = (action, values = {}) =>
-        services.rpc("pilot_install", { actor, target, action, ...values });
+    async (actor, { target, action, state, code, challenge }) => {
+      const broker = (operation, fields = {}) =>
+        rpc("slack_broker", { target, actor, operation, ...fields });
+      const install = (action, fields = {}) =>
+        rpc("pilot_install", { target, actor, action, ...fields });
+      const ref = async ({ team, sealed }) =>
+        JSON.parse(await unseal(config.key, { company: target, team, sealed }));
+      const cancel = async (nonce) => {
+        const pending = await broker("cancel", { nonce });
+        if (!pending?.sealed) return false;
+        await bot.revoke(await ref(pending));
+        return broker("cleared", { ciphertext: pending.sealed });
+      };
+      // A paused pilot or missing app signing secret must never prevent the
+      // owner from withdrawing a grant. The database disables routing first.
       if (action === "disconnect") {
-        const installation = await manage("disconnect");
-        if (!installation || !teamId.test(installation.team))
-          return failure(403);
-        const token = await unseal(config.key, installation);
-        const response = await services.slack("auth.revoke", {}, token);
-        if (response.ok && response.revoked !== true) return failure(502);
-        if (
-          !response.ok &&
-          !["token_revoked", "invalid_auth", "account_inactive"].includes(
-            response.error,
-          )
-        )
-          return failure(502);
-        await services.retire(installation);
+        const current = await install("disconnect");
+        if (!current || !teamId.test(current.team)) return failure(403);
+        await bot.revoke(await ref(current));
+        if (!(await services.retire(current))) return failure(409);
         return json({ disconnected: true });
       }
+      if (action === "cancel")
+        return (await cancel(null)) ? json({ cancelled: true }) : failure(403);
       if (
         !config.enabled ||
         !config.clientId ||
-        !config.clientSecret ||
         !config.secret ||
-        !config.app ||
-        !config.key
+        !config.key ||
+        !bot.configured
       )
         return failure(503);
       await tokenKey(config.key);
+      if (action === "status") {
+        const status = await broker("status");
+        if (!status) return failure(403);
+        if (status.pending) return json({ enabled: false, reason: "pending" });
+        const reason = await bot.readiness();
+        return json({ enabled: reason === "ready", reason, team: status.team });
+      }
       if (action === "start") {
-        const state = crypto.randomUUID();
-        const permitted = await manage("start", { nonce: await digest(state) });
-        if (!teamId.test(permitted)) return failure(403);
-        const query = new URLSearchParams({
-          client_id: config.clientId,
-          scope: scopes.join(","),
-          team: permitted,
-          redirect_uri: config.callback,
-          state,
-        });
-        return json({ url: "https://slack.com/oauth/v2/authorize?" + query });
+        const state = crypto.randomUUID(),
+          challenge = crypto.randomUUID();
+        const nonce = await digest(state + ":" + challenge);
+        const start = await broker("start", { nonce });
+        if (!teamId.test(start?.team || "")) return failure(403);
+        const grant = await bot.link(
+          ownerId(),
+          config.callback + "?challenge=" + challenge,
+        );
+        // A lost bind acknowledgement is ambiguous. The stored reference, if
+        // any, can be cancelled in Connections by the same company owner.
+        const ciphertext = await seal(
+          config.key,
+          target,
+          start.team,
+          JSON.stringify(grant.reference),
+        );
+        if (!(await broker("bind", { nonce, ciphertext }))) {
+          await bot.revoke(grant.reference);
+          return failure(409);
+        }
+        return json({ url: grant.url, state });
       }
       if (
         action !== "finish" ||
         !uuid.test(state) ||
+        !uuid.test(challenge) ||
         typeof code !== "string" ||
-        code.length > 1024
+        code.length > 44
       )
         return failure(400);
-      const nonce = await digest(state);
-      const permitted = await manage("consume", { nonce });
-      if (!teamId.test(permitted)) return failure(403);
-      if (!code) return json({ cancelled: true });
-      const grant = await services.slack("oauth.v2.access", {
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-        redirect_uri: config.callback,
-        code,
+      const nonce = await digest(state + ":" + challenge);
+      const pending = await broker("consume", { nonce });
+      if (!pending?.sealed || !teamId.test(pending.team)) return failure(403);
+      if (!code)
+        return (await cancel(nonce)) ? json({ cancelled: true }) : failure(409);
+      let identity;
+      try {
+        const current = await ref(pending);
+        if ((await digest(current.account)) !== code) throw Error();
+        await bot.verify(current);
+        identity = await bot.proxy(current, "auth.test", {});
+        if (!identity.ok || identity.team_id !== pending.team) throw Error();
+      } catch {
+        await cancel(nonce);
+        return failure(403);
+      }
+      // If the DB committed but the response was lost, do not revoke a
+      // successful install. Refreshing Connections reads the authoritative row.
+      const saved = await install("install", {
+        nonce,
+        workspace: pending.team,
+        bot_id: identity.user_id,
+        ciphertext: pending.sealed,
       });
-      const team = grant.team?.id;
-      const granted = new Set(
-        typeof grant.scope === "string" ? grant.scope.split(",") : [],
-      );
-      if (
-        !grant.ok ||
-        grant.app_id !== config.app ||
-        team !== permitted ||
-        grant.is_enterprise_install ||
-        !/^U[A-Z0-9]+$/.test(grant.bot_user_id || "") ||
-        grant.token_type !== "bot" ||
-        typeof grant.access_token !== "string" ||
-        !grant.access_token ||
-        grant.refresh_token ||
-        grant.authed_user?.access_token ||
-        grant.authed_user?.scope ||
-        grant.incoming_webhook ||
-        granted.size !== scopes.length ||
-        !scopes.every((scope) => granted.has(scope))
-      )
-        return failure(403);
-      const identity = await services.slack(
-        "auth.test",
-        {},
-        grant.access_token,
-      );
-      if (
-        !identity.ok ||
-        identity.team_id !== team ||
-        identity.user_id !== grant.bot_user_id
-      )
-        return failure(403);
-      const ciphertext = await seal(
-        config.key,
-        target,
-        team,
-        grant.access_token,
-      );
-      if (
-        !(await manage("install", {
-          nonce,
-          workspace: team,
-          bot_id: grant.bot_user_id,
-          ciphertext,
-        }))
-      )
+      if (!saved) {
+        await cancel(nonce);
         return failure(409);
+      }
       return json({ connected: true });
     },
   );

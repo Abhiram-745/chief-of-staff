@@ -100,7 +100,7 @@ async function eventRequest(payload, team, backend) {
         !ok
           ? "Check your account and generate a fresh link code in Connections. Use only your own code."
           : code
-            ? "Linked. Open Home or use /chief to prepare a 1:1, rehearse feedback or review follow-ups."
+            ? "Linked. Choose a project in Connections. Use /chief tasks to review your next commitment or /chief prep for a 1:1."
             : "Saved privately under Connections on your dashboard.",
       ),
     ];

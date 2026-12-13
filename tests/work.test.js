@@ -180,20 +180,29 @@ test("only the selected project; no silent escalation, cross-company pairing or 
     "insert into chief_private.pilot(company,allowed_team) values($1,'TSECOND')",
     other,
   );
+  const status = await f.dashboard(outsider, {
+    action: "status",
+    target: other,
+  });
+  assert.equal((await status.json()).team, "TSECOND");
   const start = await f.dashboard(outsider, { action: "start", target: other });
-  const dest = new URL((await start.json()).url);
-  assert.equal(dest.searchParams.get("team"), "TSECOND");
-  assert.equal(
-    (
-      await f.dashboard(outsider, {
-        action: "finish",
-        target: other,
-        state: dest.searchParams.get("state"),
-        code: "x",
-      })
-    ).status,
-    403,
+  const { url, state } = await start.json();
+  assert.equal(new URL(url).origin, "https://connect.composio.dev");
+  // The same external Slack team cannot be claimed from a second tenant,
+  // even when the second owner completes the real callback and state checks.
+  const callback = await f.app(new Request(f.bot.callbackURL()));
+  const fields = new URLSearchParams(
+    new URL(callback.headers.get("location")).hash.slice(1),
   );
+  const rejected = await f.dashboard(outsider, {
+    action: "finish",
+    target: other,
+    state,
+    challenge: fields.get("slack_state"),
+    code: fields.get("slack_code"),
+  });
+  assert.equal(rejected.status, 403);
+  assert.equal(f.bot.revocations, 1);
   assert.equal(
     await one(null, "(select count(*)::int from chief_private.installs)"),
     1,

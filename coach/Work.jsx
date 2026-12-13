@@ -19,15 +19,22 @@ import {
   attention,
   sourceLink,
 } from "../supabase/functions/_shared/attention.js";
-import { PROJECT, uuid } from "../supabase/functions/_shared/pilot.js";
+import { APP, uuid } from "../supabase/functions/_shared/pilot.js";
+import {
+  connectLink,
+  todoistProject,
+} from "../supabase/functions/_shared/taskLinks.js";
 import { art } from "../Artwork.jsx";
 import { QuietInbox } from "../Routines.jsx";
 import { Composer } from "../Today.jsx";
 import { browserZone } from "./Preferences.jsx";
 
-// No external work account or task OAuth for this pilot build. This switch
-// is deliberately not a query parameter, browser preference or Vite setting.
-export const externalProjects = false;
+// No client switch can enable a grant on its own. The server checks both the
+// Slack pilot binding and the manager's read-only authorization on each check.
+export const externalProjects =
+  import.meta.env.VITE_SLACK_OAUTH_ENABLED === "true" &&
+  (!import.meta.env.VITE_SLACK_APP_ID ||
+    import.meta.env.VITE_SLACK_APP_ID === APP);
 export const sampleRoute =
   location.pathname === "/sample" || location.pathname === "/sample/";
 const when = (s) =>
@@ -46,34 +53,52 @@ const day = (s) =>
       })
     : "No deadline";
 const messages = {
+  authorizing: [
+    "Finish connecting Todoist",
+    "Return to the tab where you started. If that tab is closed, cancel this attempt and start again.",
+  ],
   stale: [
     "Updates delayed",
-    "The last check failed. We’ve hidden the old tasks and will retry automatically.",
+    "The last check is out of date. Tasks stay hidden until the next successful check.",
   ],
   stopped: [
     "Project checks paused",
-    "Several checks failed. Retry when Linear is available.",
+    "Several checks failed. Try again when Todoist is available.",
   ],
   reconnect: [
-    "Reconnect Linear",
-    "The previous authorization is no longer valid. Connect again to resume.",
+    "Reconnect Todoist",
+    "Your previous access has ended. Disconnect the old account here, then connect again.",
   ],
   permission: [
     "Project unavailable",
-    "Check your access in Linear, then retry or disconnect and choose another project.",
+    "Check access and turn off sharing in Todoist. Retry or disconnect to choose another private project.",
   ],
   capacity: [
     "Project too large",
-    "Choose a project with up to 100 issues. Partial results won’t trigger a card.",
+    "Use a private project with up to 100 open tasks. Incomplete results stay hidden.",
   ],
   revoking: [
     "Disconnect pending",
-    "Checks and alerts are off. Verify revocation in Linear if this persists.",
+    "Checks and alerts have stopped. If this continues, revoke access in Todoist integrations.",
   ],
   checking: [
     "Checking the project",
-    "Once Linear responds, your first update will appear on Today.",
+    "Your first update will appear here after Todoist responds.",
   ],
+};
+const accessMessages = {
+  permissions_required:
+    "Todoist requires permissions outside this pilot. Access is paused. Ask the owner to review the connection.",
+  read_only_config_required:
+    "The workspace owner needs to enable read-only Todoist access in Composio.",
+  access_required:
+    "Composio couldn’t verify this workspace. Ask the owner to check its connection.",
+  missing_key:
+    "The workspace owner needs to set up Composio before you can connect.",
+  paused: "Task connections are paused for this workspace.",
+  unavailable: "Composio didn’t respond. Try again in a moment.",
+  error:
+    "Couldn’t check access. Try again or ask your workspace owner for help.",
 };
 
 export function useWork(client, space, inbox) {
@@ -122,34 +147,26 @@ export function useWork(client, space, inbox) {
     };
   }, [enabled, refresh, data?.status]);
   async function connect(action, params = {}) {
-    if (!externalProjects) throw Error("External projects are disabled");
-    const result = await client.functions.invoke("slack/linear", {
+    if (!enabled || !externalProjects)
+      throw Error("Task connections are disabled");
+    const result = await client.functions.invoke("slack/todoist", {
       body: { target, action, ...params },
       timeout: 18000,
     });
     if (result.error || !result.data) throw Error();
     if (action === "start") {
-      const url = new URL(result.data.url);
-      if (
-        url.origin !== "https://linear.app" ||
-        url.pathname !== "/oauth/authorize" ||
-        url.searchParams.get("scope") !== "read" ||
-        url.searchParams.get("redirect_uri") !==
-          PROJECT + "/functions/v1/slack/linear/callback" ||
-        url.searchParams.get("code_challenge_method") !== "S256" ||
-        !uuid.test(url.searchParams.get("state"))
-      )
-        throw Error();
+      const url = connectLink(result.data.url);
+      if (!url || !uuid.test(result.data.state)) throw Error();
       sessionStorage.setItem(
-        "linearInstall",
+        "todoistInstall",
         JSON.stringify({
           target,
           owner: space.manager_id,
-          state: url.searchParams.get("state"),
+          state: result.data.state,
           expires: Date.now() + 300000,
         }),
       );
-      location.assign(url.href);
+      location.assign(url);
     } else if (action !== "status") await refresh();
     return result.data;
   }
@@ -172,21 +189,23 @@ export function useWork(client, space, inbox) {
     connect,
     review,
     owner: Boolean(target && space.companies?.owner_id === space.manager_id),
-    canStart: import.meta.env.VITE_SLACK_OAUTH_ENABLED === "true",
+    canStart: externalProjects,
     loading: enabled && !error && !data,
   };
 }
 
 export function SetupSteps({ active, linked, source }) {
   const steps = externalProjects
-    ? ["Connect Slack", "Pair account", "Connect Linear", "Pick project"]
+    ? ["Workspace", "Pair Slack", "Todoist", "Project"]
     : ["Connect Slack", "Pair account"];
   const current = !active
     ? 0
     : !linked
       ? 1
       : !source ||
-          ["disconnected", "reconnect", "revoking"].includes(source.status)
+          ["disconnected", "authorizing", "reconnect", "revoking"].includes(
+            source.status,
+          )
         ? 2
         : source.status === "select"
           ? 3
@@ -218,12 +237,12 @@ export function WorkTool({ work, inbox, close }) {
   const [zone, setZone] = useState(inbox.preferences?.zone || browserZone);
   useEffect(() => {
     let live = true;
-    if (data?.status === "disconnected" || data?.status === "reconnect") {
+    if (data?.status === "disconnected") {
       ready(null);
       work
         .connect("status")
         .then((r) => {
-          if (live) ready(r.enabled === true);
+          if (live) ready(r.enabled === true ? "ready" : r.reason || "error");
         })
         .catch(() => {
           if (live) ready("error");
@@ -235,17 +254,23 @@ export function WorkTool({ work, inbox, close }) {
   }, [data?.status, attempt]);
   async function run(action, details) {
     if (busy) return;
+    if (action === "select" && !todoistProject(details.project)) {
+      say(
+        "Paste a project link from app.todoist.com or its alphanumeric project ID.",
+      );
+      return;
+    }
     if (
       action === "disconnect" &&
       !confirm(
-        "Stop project checks and revoke this Linear connection? Saved 1:1s stay private and unchanged.",
+        "Stop checks, clear this project’s drafts and revoke Todoist access? Your 1:1 notes will stay private and unchanged.",
       )
     )
       return;
     setBusy(true);
     say("");
     try {
-      if (action === "select" && zone !== inbox.preferences.zone)
+      if (action === "select" && zone !== inbox.preferences?.zone)
         await inbox.preferencesSave({ ...inbox.preferences, zone });
       await work.connect(action, details);
     } catch {
@@ -253,7 +278,7 @@ export function WorkTool({ work, inbox, close }) {
         action === "retry"
           ? "Wait a minute between manual checks, then retry."
           : action === "select"
-            ? "Check your Linear project link or project ID, then try again."
+            ? "Check your project link and time zone, then try again."
             : "Couldn’t update the connection. Check access and try again.",
       );
     } finally {
@@ -269,12 +294,15 @@ export function WorkTool({ work, inbox, close }) {
     );
   if (!data) return <p role="status">Loading project…</p>;
   const { status } = data;
-  const grant = status === "disconnected" || status === "reconnect";
+  const grant = status === "disconnected";
+  const paused = inbox.preferences?.paused;
   return (
     <div className="workTool">
       <h3>
-        <span className="linearLogo" aria-hidden="true" />
-        Linear <small>Read only</small>
+        <span className="todoistMark" aria-hidden="true">
+          <Check />
+        </span>
+        Todoist <small>Read only</small>
       </h3>
       {messages[status] && (
         <p role="status">
@@ -284,29 +312,28 @@ export function WorkTool({ work, inbox, close }) {
       {grant ? (
         <>
           <p>
-            Linear grants read access across your account. Chief of Staff checks
-            one project you choose. It never edits issues.
+            Connect through Composio. Todoist grants account-wide read access.
+            Chief checks one private project you choose. Use fictional tasks for
+            this pilot.
           </p>
-          {configured === "error" ? (
-            <p role="alert">
-              Can’t check authorization.{" "}
-              <button onClick={() => again(attempt + 1)}>Try again</button>
-            </p>
-          ) : configured === true ? (
+          {configured === "ready" ? (
             <button
               className="blue"
               disabled={busy}
               onClick={() => run("start")}
             >
-              {status === "reconnect" ? "Reconnect Linear" : "Connect Linear"}{" "}
-              <ArrowUpRight />
+              {busy ? "Connecting…" : "Connect Todoist"} <ArrowUpRight />
             </button>
+          ) : configured === null ? (
+            <small role="status">Checking read-only access…</small>
           ) : (
-            <small role="status">
-              {configured === null
-                ? "Checking authorization…"
-                : "Linear isn’t enabled for this workspace. Ask your workspace owner to finish setup."}
-            </small>
+            <div className="workUnavailable" role="status">
+              <p>{accessMessages[configured] || accessMessages.error}</p>
+              <button onClick={() => again(attempt + 1)}>
+                <RefreshCw />
+                Retry access check
+              </button>
+            </div>
           )}
         </>
       ) : status === "select" ? (
@@ -317,19 +344,29 @@ export function WorkTool({ work, inbox, close }) {
           }}
         >
           <label>
-            Linear project link or ID
+            Todoist project link or ID
             <input
               autoComplete="off"
               maxLength={500}
               required
-              placeholder="https://linear.app/…/project/…"
+              placeholder="https://app.todoist.com/app/project/…"
               value={project}
-              onChange={(e) => setProject(e.target.value)}
+              aria-invalid={!!message}
+              aria-describedby={message ? "project-invalid" : undefined}
+              onChange={(e) => {
+                setProject(e.target.value);
+                say("");
+              }}
             />
           </label>
+          {message && (
+            <p id="project-invalid" role="alert">
+              {message}
+            </p>
+          )}
           <small>
-            Paste the project URL from Linear. Choose a project with 100 issues
-            or fewer.
+            Copy a private project link from Todoist. Use up to 100 open
+            fictional tasks. Shared projects and the Inbox are excluded.
           </small>
           <label>
             Deadline time zone
@@ -351,13 +388,27 @@ export function WorkTool({ work, inbox, close }) {
               checked={alerts}
               onChange={(e) => setAlerts(e.target.checked)}
             />
-            Send me private Slack cards for blockers and missed deadlines
+            Send me a private Slack card for blockers, overdue tasks and dates
+            that move later
           </label>
           <small>
-            Off by default. Review quiet hours in Notifications. Project checks
-            run every five minutes while active.
+            Add the label <b>blocked</b> in Todoist to flag a blocker. Dates use
+            your selected time zone. No messages go to staff.
           </small>
-          <button className="blue" disabled={!project.trim() || busy}>
+          <small>
+            {data.automatic
+              ? "Checks run about every five minutes. Quiet hours apply."
+              : "Automatic checks are off. Use Check again here after a change."}
+          </small>
+          {paused && (
+            <p role="status">
+              Resume project checks in Notifications before continuing.
+            </p>
+          )}
+          <button
+            className="blue"
+            disabled={!project.trim() || !zone || busy || paused}
+          >
             {busy ? "Checking…" : "Check this project"}
           </button>
         </form>
@@ -365,7 +416,27 @@ export function WorkTool({ work, inbox, close }) {
       {data.project && (
         <p>
           <b>{data.project}</b>
-          {data.checked && <small>Last checked {when(data.checked)}</small>}
+          {data.checked && (
+            <small>Last successful check · {when(data.checked)}</small>
+          )}
+          {status === "live" && (
+            <small>
+              {data.items.length === 1
+                ? "1 open task"
+                : data.items.length + " open tasks"}{" "}
+              ·{" "}
+              {data.alerts
+                ? "Private Slack cards on"
+                : "Private Slack cards off"}
+            </small>
+          )}
+          <small>
+            {paused
+              ? "Paused in Notifications."
+              : data.automatic
+                ? "Automatic checks every five minutes."
+                : "Manual checks only. Use Check again after a change."}
+          </small>
         </p>
       )}
       {status === "live" && (
@@ -373,9 +444,12 @@ export function WorkTool({ work, inbox, close }) {
           View Today <ArrowRight />
         </button>
       )}
-      {["stale", "stopped", "permission", "live"].includes(status) &&
+      {!paused &&
+        ["stale", "stopped", "permission", "live", "capacity"].includes(
+          status,
+        ) &&
         (data.retryAfter && new Date(data.retryAfter).getTime() > Date.now() ? (
-          <small>Linear requested a pause until {when(data.retryAfter)}.</small>
+          <small>Checks resume after {when(data.retryAfter)}.</small>
         ) : (
           <button disabled={busy} onClick={() => run("retry")}>
             <RefreshCw />
@@ -388,7 +462,9 @@ export function WorkTool({ work, inbox, close }) {
           disabled={busy}
           onClick={() => run("disconnect")}
         >
-          Disconnect Linear
+          {status === "authorizing"
+            ? "Cancel connection"
+            : "Disconnect Todoist"}
         </button>
       )}
       {status === "revoking" && !data.next && (
@@ -396,7 +472,7 @@ export function WorkTool({ work, inbox, close }) {
           Retry disconnect
         </button>
       )}
-      {message && <p role="alert">{message}</p>}
+      {message && status !== "select" && <p role="alert">{message}</p>}
     </div>
   );
 }
@@ -408,6 +484,7 @@ export function ProjectAlerts({ work }) {
   const data = work?.data;
   if (
     !data?.paired ||
+    data.provider !== "todoist" ||
     !data.project ||
     ["revoking", "reconnect"].includes(data.status)
   )
@@ -436,7 +513,7 @@ export function ProjectAlerts({ work }) {
       </label>
       <small>
         At most one new card every four hours. Quiet hours, daily digest and
-        pause apply. Resolving a card leaves Linear unchanged.
+        pause apply. Resolving a card leaves Todoist unchanged.
       </small>
       {pending !== null && <small role="status">Saving…</small>}
       {error && <p role="alert">Couldn’t save this change. Try again.</p>}
@@ -482,8 +559,8 @@ function Source({ facts, show }) {
         <p>{facts.evidence}</p>
       </details>
     );
-  if (!externalProjects) return null;
-  const url = sourceLink(facts.url);
+  if (!externalProjects || facts.provider !== "todoist") return null;
+  const url = sourceLink(facts.url, facts.provider);
   return url ? (
     <a
       href={url}
@@ -491,7 +568,7 @@ function Source({ facts, show }) {
       rel="noopener noreferrer"
       className="sourceLink"
     >
-      {facts.key} <ArrowUpRight />
+      Open Todoist <ArrowUpRight />
     </a>
   ) : null;
 }
@@ -553,7 +630,14 @@ export function WorkReview({ work, item, technique, close }) {
       </p>
       <div className="workAdvice">
         {art("spark")}
-        <span>{advice.method}</span>
+        <span>
+          {advice.method}
+          {advice.credit && (
+            <small>
+              {advice.credit} · {advice.question}
+            </small>
+          )}
+        </span>
       </div>
       {(!item.sent || item.draft) && (
         <label>
@@ -575,7 +659,11 @@ export function WorkReview({ work, item, technique, close }) {
             : "Only you can see this draft. Saving won’t send a message or change the task."}
         </small>
       )}
-      {itemStatus(item) && <p role="status">{itemStatus(item)}</p>}
+      {item.draft && body.trim() !== item.draft ? (
+        <p role="status">Unsaved edits · Save to replace the previous draft.</p>
+      ) : (
+        itemStatus(item) && <p role="status">{itemStatus(item)}</p>
+      )}
       <div className="workActions">
         {!item.sent && (
           <button
@@ -586,9 +674,11 @@ export function WorkReview({ work, item, technique, close }) {
             Save draft
           </button>
         )}
-        <button disabled={busy} onClick={() => run("snooze")}>
-          Snooze 24h
-        </button>
+        {(!item.snoozed || new Date(item.snoozed) <= new Date()) && (
+          <button disabled={busy} onClick={() => run("snooze")}>
+            Snooze 24h
+          </button>
+        )}
         <button disabled={busy} onClick={() => run("resolve")}>
           Mark resolved
         </button>
@@ -603,13 +693,17 @@ export function WorkReview({ work, item, technique, close }) {
 }
 
 function ProjectCard({ item, project, show, technique }) {
-  const { impact, next } = attention(item, technique);
+  const { impact, next, question } = attention(item, technique);
   const { facts: f } = item;
   return (
     <div className="attentionCard">
       <div className="riskLine">
         <span className={"flag " + item.kind}>
-          {item.kind === "overdue" ? "Overdue" : "Blocked"}
+          {item.kind === "overdue"
+            ? "Overdue"
+            : item.kind === "slipped"
+              ? "Date moved"
+              : "Blocked"}
         </span>
         <span>{project}</span>
         <Source facts={f} show={show} />
@@ -625,7 +719,10 @@ function ProjectCard({ item, project, show, technique }) {
       <div className="actionLine">
         <div className="workAdvice">
           {art("spark")}
-          <span>{next}</span>
+          <span>
+            {f.provider === "todoist" && <b>{question} </b>}
+            {next}
+          </span>
         </div>
         <button
           className="blue"
@@ -683,8 +780,13 @@ export function ManagerToday({
   }, [search]);
   const { data, error, loading } = work;
   const sample = data?.fictional === true;
-  const all = sample || externalProjects ? data?.items || [] : [];
-  const hasProject = Boolean((sample || externalProjects) && data?.project);
+  const selected = externalProjects && data?.provider === "todoist";
+  const all = sample
+    ? data.items
+    : selected
+      ? data.items.filter((i) => i.facts.provider === "todoist")
+      : [];
+  const hasProject = Boolean((sample || selected) && data?.project);
   const resolved = (i) => i.resolved || i.kind === "done";
   const snoozed = (i) => i.snoozed && new Date(i.snoozed) > today;
   const risks = all.filter(
@@ -759,9 +861,10 @@ export function ManagerToday({
   );
   const attached = hasProject && ["live", "sample"].includes(state);
   const projectUrl =
-    !sample &&
-    externalProjects &&
-    /^https:\/\/linear\.app\/[a-zA-Z0-9_-]+\/project\//.test(data?.projectUrl)
+    selected &&
+    /^https:\/\/app\.todoist\.com\/app\/project\/[a-zA-Z0-9]{6,64}$/.test(
+      data?.projectUrl,
+    )
       ? data.projectUrl
       : null;
   return (
@@ -867,7 +970,9 @@ export function ManagerToday({
                   ? work.owner
                     ? "Prepare a 1:1 now or check what’s left to connect Slack."
                     : "Your company owner connects Slack. You can prepare a 1:1 now."
-                  : "Prepare 1:1s in Slack and save only the updates you choose."}
+                  : data.paired
+                    ? "Connect a private Todoist project to see blockers and date changes here."
+                    : "Get a private recommendation in Slack when a commitment slips."}
               </small>
             </span>
             <button className="outline" onClick={connect}>
@@ -935,9 +1040,14 @@ export function ManagerToday({
                 </b>
                 <small>
                   {attached
-                    ? "Nothing needs your attention. Checked " +
-                      when(data.checked) +
-                      "."
+                    ? !sample && !all.length
+                      ? "Add a fictional task in Todoist, then " +
+                        (data.automatic
+                          ? "wait for the next check."
+                          : "check again in Connections.")
+                      : "No blockers or missed dates. Checked " +
+                        when(data.checked) +
+                        "."
                     : "No follow-ups need attention right now."}
                 </small>
               </span>
@@ -1001,7 +1111,16 @@ export function ManagerToday({
                     : "No deadline"}
               </small>
             </span>
-            <Source facts={i.facts} show={show} />
+            {snoozed(i) && selected ? (
+              <button
+                className="sourceLink"
+                onClick={() => show("work", undefined, { item: i })}
+              >
+                Review <ChevronRight />
+              </button>
+            ) : (
+              <Source facts={i.facts} show={show} />
+            )}
           </div>
         ))}
         {!!later.length && (
@@ -1028,7 +1147,7 @@ export function ManagerToday({
                   ? "Resolved for you"
                   : sample
                     ? "Sample task completed"
-                    : "Completed in Linear"}{" "}
+                    : "Completed in Todoist"}{" "}
                 · {i.facts.owner}
               </small>
             </span>

@@ -1,6 +1,7 @@
+import { linearIntegration } from "../supabase/functions/slack/linear.js";
 import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
-import { pilotFixture, user, TEAM, preview, edge } from "./pilot-fixture.js";
+import { pilotFixture, user, TEAM, edge } from "./pilot-fixture.js";
 import { APP } from "../supabase/functions/_shared/pilot.js";
 export const projectId = "ac944fa2-cbf6-45f9-94f1-6883d64184f1";
 export const projectUrl =
@@ -33,6 +34,7 @@ export async function workFixture(db) {
   const access = crypto.randomUUID(),
     refresh = crypto.randomUUID();
   const provider = {
+    offlineSource: linearIntegration,
     project,
     access,
     refresh,
@@ -133,20 +135,7 @@ export async function workFixture(db) {
     assert.equal(url.searchParams.get("scope"), "read");
     assert.equal(url.searchParams.get("code_challenge_method"), "S256");
     provider.challenge = url.searchParams.get("code_challenge");
-    const callback = await f.app(
-      new Request(
-        edge +
-          "/linear/callback?code=mock&state=" +
-          url.searchParams.get("state"),
-      ),
-    );
-    assert.equal(callback.status, 303);
-    const redirect = new URL(callback.headers.get("location"));
-    assert.equal(redirect.origin, preview);
-    return {
-      state: new URLSearchParams(redirect.hash.slice(1)).get("linear_state"),
-      code: "mock",
-    };
+    return { state: url.searchParams.get("state"), code: "mock" };
   };
   const link = async () => {
     await f.install();

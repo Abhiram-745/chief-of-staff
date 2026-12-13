@@ -329,14 +329,76 @@ dialog :is(button, a, summary):focus-visible {
   margin: 4px 0 8px;
   gap: 8px;
 }
-.linearLogo {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background:
-    linear-gradient(45deg, transparent 50%, #35394c 50%),
-    repeating-linear-gradient(45deg, #35394c 0 3px, transparent 3px 4px);
+.todoistMark {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  background: #d93e2e;
+  color: white;
+  border-radius: 6px;
+}
+.todoistMark svg {
+  width: 15px;
+  height: 15px;
+  stroke-width: 3;
+}
+.workUnavailable {
+  margin-top: 12px;
+  padding: 8px 13px;
+  background: #f5f7fc;
+  border-radius: 10px;
+}
+.workUnavailable p {
+  margin: 2px 0;
+}
+.workUnavailable button {
+  padding-left: 0;
+  color: #274cba;
+}
+.workAdvice b {
+  font-weight: 600;
+}
+.flag.slipped {
+  background: #eeecff;
+  color: #453999;
+}
+.riskLine .sourceLink {
+  flex-shrink: 0;
+  max-width: 48%;
+  line-height: 1.25;
+}
+.workReview .sourceLink,
+.agendaRow a.sourceLink {
+  min-height: 38px;
+}
+.workReview .workAdvice {
+  align-items: flex-start;
+}
+.workReview .workAdvice small {
+  font-weight: 460;
+  color: #415985;
+}
+.workTool > p small + small {
+  margin-top: 4px;
+}
+.workTool .shareField {
+  align-items: flex-start;
+}
+.workTool .shareField input {
+  margin-top: 3px;
+}
+.workTool form {
+  display: block;
+}
+@media (max-width: 380px) {
+  .agendaRow a.sourceLink {
+    font-size: 12px;
+    max-width: 34%;
+  }
+  .riskLine {
+    gap: 7px;
+  }
 }
 .workTool h3 small {
   margin: 0 0 0 auto;

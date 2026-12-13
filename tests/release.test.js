@@ -62,12 +62,12 @@ test("release rejects a missing, private or wrong-project configuration", () => 
     );
   }
 });
-test("Slack manifest limits scopes and callbacks to the London function", () => {
+test("Slack manifest limits consent to Composio and signed callbacks to London", () => {
   const manifest = JSON.parse(readFileSync("slack-manifest.json", "utf8"));
   const edge = london + "/functions/v1/slack";
   assert.deepEqual(manifest.oauth_config, {
     scopes: { bot: ["commands", "chat:write", "im:history"] },
-    redirect_urls: [edge + "/callback"],
+    redirect_urls: ["https://backend.composio.dev/api/v1/auth-apps/add"],
   });
   assert.equal(manifest.settings.event_subscriptions.request_url, edge);
   assert.equal(manifest.settings.interactivity.request_url, edge);
@@ -82,4 +82,113 @@ test("Slack manifest limits scopes and callbacks to the London function", () => 
     "app_uninstalled",
     "tokens_revoked",
   ]);
+});
+
+test("the protected build strips verified Vercel ID mirrors and names stale settings without disclosing their values", async () => {
+  const { clientDefines, removeFrameworkIds, project, team } =
+    await import("../scripts/dashboard-env.mjs");
+  const env = {
+    VERCEL: "1",
+    VERCEL_ENV: "preview",
+    VERCEL_TARGET_ENV: "preview",
+    VERCEL_PROJECT_ID: project,
+    VERCEL_ORG_ID: team,
+    VERCEL_DEPLOYMENT_ID: "dpl_SimulatedPreviewId",
+    VITE_VERCEL_PROJECT_ID: project,
+    VITE_VERCEL_DEPLOYMENT_ID: "dpl_SimulatedPreviewId",
+    VITE_SUPABASE_URL: london,
+    VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_fixture",
+  };
+  const check = (extra = {}) =>
+    spawnSync(process.execPath, ["scripts/vercel-env.mjs"], {
+      env: { ...env, ...extra },
+      encoding: "utf8",
+    });
+  assert.equal(check().status, 0);
+  for (const name of [
+    "VITE_VERCEL_PROJECT_ID",
+    "VITE_VERCEL_DEPLOYMENT_ID",
+    "VITE_VERCEL_ACCESS_TOKEN",
+    "VITE_SUPABASE_ANON_KEY",
+    "VITE_COMPOSIO_API_KEY",
+    "VITE_LINEAR_ENABLED",
+  ]) {
+    const failure = check({ [name]: "fixture_not_to_be_printed" });
+    assert.notEqual(failure.status, 0);
+    assert.ok(failure.stderr.includes(name));
+    assert.ok(!failure.stderr.includes("fixture_not_to_be_printed"));
+  }
+  const exposed = Object.keys(clientDefines({ ...env, VITE_FAKE: "no" }));
+  assert.ok(!exposed.some((n) => /VERCEL|FAKE/.test(n)));
+  removeFrameworkIds(env);
+  assert.ok(!("VITE_VERCEL_DEPLOYMENT_ID" in env));
+  assert.ok(!("VITE_VERCEL_PROJECT_ID" in env));
+  assert.equal(env.VERCEL_PROJECT_ID, project);
+});
+
+test("Vercel cleanup is pinned, read-only by default, redacted and refuses mixed or ambiguous settings", async () => {
+  const { inspectSettings } = await import("../scripts/preview-settings.mjs");
+  const { project, team } = await import("../scripts/dashboard-env.mjs");
+  const calls = [];
+  const stale = {
+    id: "env_test",
+    key: "VITE_LINEAR_OAUTH_ENABLED",
+    type: "encrypted",
+    target: ["preview"],
+    updatedAt: 42,
+    value: "do-not-return",
+  };
+  const good = { ...stale, id: "env_good", key: "VITE_SUPABASE_URL" };
+  let rows = [good, stale];
+  const request = (url, opt) => {
+    assert.equal(opt.redirect, "error");
+    const u = new URL(url);
+    assert.equal(u.origin, "https://api.vercel.com");
+    assert.equal(u.searchParams.get("teamId"), team);
+    calls.push(opt.method);
+    if (opt.method === "GET") {
+      assert.equal(u.pathname, "/v10/projects/" + project + "/env");
+      assert.equal(u.searchParams.get("decrypt"), "false");
+      return Response.json({ envs: rows });
+    }
+    assert.equal(opt.method, "DELETE");
+    assert.equal(u.pathname, "/v9/projects/" + project + "/env/" + stale.id);
+    rows = rows.filter((e) => e.id !== stale.id);
+    return new Response(null, { status: 204 });
+  };
+  assert.deepEqual(await inspectSettings("fixture", undefined, request), [
+    { key: stale.key, previewOnly: true },
+  ]);
+  assert.deepEqual(calls, ["GET"]);
+  for (const change of [
+    { target: ["production", "preview"] },
+    { target: ["production"] },
+    { gitBranch: "other" },
+    { system: true },
+    { type: "system" },
+    { customEnvironmentIds: ["x"] },
+    { sharedEnvironmentVariableId: "x" },
+    { configurationId: "x" },
+    { id: "../other" },
+    { key: "VITE_VERCEL_PROJECT_ID" },
+    { key: good.key },
+  ]) {
+    rows = [{ ...stale, ...change }];
+    await assert.rejects(inspectSettings("fixture", rows[0].key, request));
+  }
+  rows = [stale, { ...stale, id: "env_duplicate" }];
+  await assert.rejects(inspectSettings("fixture", stale.key, request));
+  assert.equal(calls.includes("DELETE"), false);
+  rows = [good, stale];
+  await assert.rejects(
+    inspectSettings("fixture", stale.key, (url, opts) => {
+      const r = request(url, opts);
+      rows = [good, { ...stale, updatedAt: 43 }];
+      return r;
+    }),
+  );
+  assert.equal(calls.includes("DELETE"), false);
+  assert.deepEqual(await inspectSettings("fixture", stale.key, request), []);
+  assert.deepEqual(calls.slice(-4), ["GET", "GET", "DELETE", "GET"]);
+  assert.deepEqual(rows, [good]);
 });

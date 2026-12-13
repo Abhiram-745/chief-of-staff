@@ -231,7 +231,9 @@ function App({
     coach && <CoachEntry coach={coach} open={() => show("coach")} />
   );
   const [page, setPage] = useState("Today");
-  const [panel, setPanel] = useState(slackOutcome ? { type: "connect" } : null);
+  const [panel, setPanel] = useState(
+    slackOutcome ? { type: "connect", outcome: slackOutcome } : null,
+  );
   // Slack and the dashboard use the same optimistic revision. Never swap a
   // snapshot under an open editor or an in-flight save.
   useEffect(() => {
@@ -1119,7 +1121,7 @@ function App({
               companyName={space.companies.name}
               people={people}
               owner={space.companies.owner_id === space.manager_id}
-              outcome={slackOutcome}
+              outcome={panel.outcome}
               open={(person, excerpt, source) =>
                 show("excerpt", person, { excerpt, source })
               }

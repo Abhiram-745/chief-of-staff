@@ -37,8 +37,13 @@ test("pilot binding requires a separate admin grant and cannot reassign a compan
   assert.equal(await rpc(owner, "pilot_access", { target: other }), false);
   await authorize(owner, target, "TOTHER");
   assert.equal(await bind("service", "TOTHER", owner, target), false);
-  for (let i = 0; i < 5; i++)
+  for (let i = 0; i < 5; i++) {
     assert.equal((await f.dashboard(owner, { action: "start" })).status, 200);
+    // An unfinished Composio link must be revoked before a new one is made.
+    assert.equal((await f.dashboard(owner, { action: "start" })).status, 403);
+    assert.equal((await f.dashboard(owner, { action: "cancel" })).status, 200);
+  }
+  assert.equal(f.bot.revocations, 5);
   assert.equal((await f.dashboard(owner, { action: "start" })).status, 403);
   assert.equal(
     (await f.dashboard(outsider, { action: "start", target: other })).status,

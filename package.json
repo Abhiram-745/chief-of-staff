@@ -9,6 +9,7 @@
     "test": "node --test tests/*.test.js",
     "smoke": "node scripts/smoke.mjs",
     "smoke:pilot": "node scripts/pilot-smoke.mjs",
+    "smoke:todoist": "node scripts/todoist-smoke.mjs",
     "smoke:work": "node scripts/work-smoke.mjs",
     "smoke:sample": "node scripts/sample-smoke.mjs"
   },

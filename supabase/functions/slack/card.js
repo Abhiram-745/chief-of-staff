@@ -37,36 +37,51 @@ export function cardBlocks(data, status) {
   const { item, project, technique } = data;
   const f = item.facts,
     ref = reference(item);
-  const { impact, next } = attention(item, technique);
+  const { impact, next, question, credit } = attention(item, technique);
+  const closed = Boolean(
+    item.resolved || item.kind === "done" || item.kind === "upcoming",
+  );
   // Test-only records never get a link to a real work tool. Live observations
   // have a strict SQL projection which excludes this field and requires a URL.
   const sample = f.fictional === true && f.url === null;
-  const url = sourceLink(f.url);
+  const url = sourceLink(f.url, f.provider);
   if (!sample && !url) throw Error("Invalid issue URL");
   const open = sample
     ? []
-    : [{ ...button("work_source", "View in Linear", ref), url }];
+    : [
+        {
+          ...button(
+            "work_source",
+            f.provider === "todoist" ? "Open Todoist" : "View in Linear",
+            ref,
+          ),
+          url,
+        },
+      ];
   const blocks = [
     context(
       (sample ? "Fictional task  ·  " : "") +
         project +
         "  ·  " +
-        f.key +
+        (f.provider === "todoist" ? "Todoist" : f.key) +
         "  ·  " +
         {
           blocked: "Blocked",
           overdue: "Overdue",
+          slipped: "Date moved",
           done: "Completed",
           upcoming: "Open",
         }[item.kind],
     ),
     { type: "header", text: plain(f.title.slice(0, 145)) },
     section("Owner · " + f.owner + "     Due · " + (f.due || "No date set")),
-    section(item.change + ". " + impact),
-    section(next),
+    section(closed ? item.change + "." : item.change + ". " + impact),
+    ...(!closed && !item.snoozed
+      ? [section(question + " " + next), ...(credit ? [context(credit)] : [])]
+      : []),
   ];
   if (status) blocks.push(context(status));
-  if (item.resolved || item.kind === "done" || item.kind === "upcoming") {
+  if (closed) {
     if (open.length) blocks.push(actions(...open));
   } else if (item.snoozed || item.sent)
     blocks.push(actions(button("work_resolve", "Mark resolved", ref), ...open));
@@ -166,10 +181,19 @@ export async function deliverCard(s, card, rpc) {
 }
 function editor(s, data) {
   const { item, technique } = data;
-  const { draft, method } = attention(item, technique);
+  const { draft, method, question, credit } = attention(item, technique);
+  const card = cardBlocks(data);
+  const controls = card
+    .at(-1)
+    ?.elements?.filter((e) =>
+      ["work_snooze", "work_resolve", "work_source"].includes(e.action_id),
+    );
   const blocks = [
-    ...cardBlocks(data).slice(0, 4),
-    context(method),
+    ...card.slice(0, 4),
+    ...(credit
+      ? [context(credit + " · " + method), section(question)]
+      : [context(method)]),
+    ...(controls?.length ? [actions(...controls)] : []),
     {
       type: "input",
       block_id: "wording",
@@ -183,7 +207,8 @@ function editor(s, data) {
       },
     },
   ];
-  const canSend = s.staffSend && !item.facts.fictional;
+  const canSend =
+    s.staffSend && !item.facts.fictional && item.facts.provider !== "todoist";
   if (canSend)
     blocks.push({
       type: "input",
@@ -215,7 +240,10 @@ function editor(s, data) {
 function confirmDraft(s, data) {
   const { item, recipient } = data;
   const send =
-    s.staffSend && !item.facts.fictional && /^U[A-Z0-9]+$/.test(recipient);
+    s.staffSend &&
+    !item.facts.fictional &&
+    item.facts.provider !== "todoist" &&
+    /^U[A-Z0-9]+$/.test(recipient);
   return preview(
     send ? "Confirm message" : "Approve private draft",
     [
@@ -243,6 +271,15 @@ function confirmDraft(s, data) {
     send ? "work_send" : "work_approve",
     send ? "Approve & send" : "Approve draft",
   );
+}
+
+// The slash command opens the editor directly and acknowledges the trigger
+// before any source lookup. No task title or draft goes into a channel.
+export async function nextReview(s, receipt, home) {
+  const ref = home?.work?.first;
+  if (!ref) return null;
+  const data = await s.work("review:" + receipt, ref, "review");
+  return data?.item ? editor(s, data) : changed();
 }
 
 export const workWrite = (p) =>
@@ -289,14 +326,22 @@ async function blockAction(s, p, receipt) {
   if (["work_snooze", "work_resolve"].includes(a.action_id)) {
     const snooze = a.action_id === "work_snooze";
     const data = await s.work(receipt, ref, snooze ? "snooze" : "resolve");
-    if (data?.item)
-      await refresh(
-        s,
-        data,
-        snooze ? "Snoozed for 24 hours" : "Resolved for you · Source unchanged",
-      );
-    else if (!data?.duplicate)
+    if (data?.duplicate) return;
+    const status = snooze
+      ? "Snoozed for 24 hours"
+      : "Resolved for you · Source unchanged";
+    if (p.view?.type === "modal") {
+      const view = data?.item
+        ? notice(snooze ? "Snoozed" : "Resolved", status, s)
+        : changed();
+      await s.call("views.update", {
+        view_id: p.view.id,
+        hash: p.view.hash,
+        view,
+      });
+    } else if (!data?.item)
       await s.call("views.open", { trigger_id: p.trigger_id, view: changed() });
+    if (data?.item) await refresh(s, data, status);
     return;
   }
   if (!["work_review", "work_revise"].includes(a.action_id)) return;
@@ -364,7 +409,11 @@ export async function workInteraction(s, p, receipt) {
     });
     if (result?.duplicate) return empty();
     if (!result?.item) return update(changed());
-    if (send && result.item.facts.fictional) return update(changed());
+    if (
+      send &&
+      (result.item.facts.fictional || result.item.facts.provider === "todoist")
+    )
+      return update(changed());
     if (send) s.background(sendReviewed(s, result));
     else s.background(refresh(s, result, "Draft approved · Only you"));
     return update(

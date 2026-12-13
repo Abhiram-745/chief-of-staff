@@ -1,173 +1,259 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { admin, callback, unseal } from "../supabase/functions/slack/oauth.js";
-const origin = "https://dashboard.example";
-const config = {
-  origin,
-  enabled: true,
-  clientId: "fixture",
-  clientSecret: "test",
-  secret: "fixture",
-  app: "A1",
-  team: "T1",
-  key: btoa("k".repeat(32)),
-  callback: "https://edge.example/slack/callback",
-};
-test("OAuth gate, fixed redirect, single-use exchange, tenant-bound encryption and revoke", async () => {
-  const target = crypto.randomUUID(),
-    actor = crypto.randomUUID();
-  let digest,
-    install,
-    exchanges = 0,
-    revoked = false;
-  const services = {
-    user: async () => actor,
-    rpc: async (_, args) => {
-      assert.equal(args.actor, actor);
-      if (args.target !== target) return null;
-      if (args.action === "start") {
-        digest = args.nonce;
-        return config.team;
-      }
-      if (args.action === "consume") {
-        if (!digest || digest !== args.nonce) return false;
-        digest = null;
-        return config.team;
-      }
-      if (args.action === "install") {
-        install = {
-          company: target,
-          team: args.workspace,
-          sealed: args.ciphertext,
-        };
-        return true;
-      }
-      return install;
-    },
-    slack: async (method, args, token) => {
-      if (method === "auth.test") {
-        assert.equal(token, "private-value");
-        return { ok: true, team_id: "T1", user_id: "U1" };
-      }
-      if (method === "auth.revoke") {
-        assert.equal(token, "private-value");
-        revoked = true;
-        return { ok: true, revoked: true };
-      }
-      exchanges++;
-      return {
-        ok: true,
-        app_id: "A1",
-        team: { id: "T1" },
-        scope: "commands,chat:write,im:history",
-        token_type: "bot",
-        access_token: "private-value",
-        bot_user_id: "U1",
-      };
-    },
-    retire: async () => {
-      assert.ok(revoked);
-      install = null;
-    },
-  };
-  const post = (body, opts = {}, source = origin) =>
-    admin(
-      new Request("https://edge.example/slack/admin", {
-        method: "POST",
-        headers: { origin: source, authorization: "Bearer test" },
-        body: JSON.stringify({ target, ...body }),
-      }),
-      { ...config, ...opts },
-      services,
+import { readFileSync } from "node:fs";
+import { unseal } from "../supabase/functions/slack/oauth.js";
+import { composio } from "../supabase/functions/slack/composio.js";
+import { edge, pilotFixture, TEAM } from "./pilot-fixture.js";
+import { SCOPES } from "../supabase/functions/_shared/pilot.js";
+
+async function setup(t, config = {}) {
+  const f = await pilotFixture(null, { config });
+  t.after(() => f.db.close());
+  return f;
+}
+
+test("The deployed router uses Composio OAuth and fixed proxy endpoints only", async () => {
+  const files = ["app", "oauth", "composio", "todoist"]
+    .map((n) => readFileSync("supabase/functions/slack/" + n + ".js", "utf8"))
+    .join("\n");
+  assert.doesNotMatch(
+    files,
+    /SLACK_CLIENT_SECRET|oauth\.v2\.access|\/oauth\/v2\/authorize|api\.linear\.app|from "\.\/linear\.js"/,
+  );
+  const bot = composio(
+    () => "",
+    () => assert.fail("no network"),
+    "slackbot",
+  );
+  for (const method of [
+    "channels.history",
+    "conversations.history",
+    "auth.revoke",
+    "users.lookupByEmail",
+    "https://example.org",
+    "files.list",
+  ]) {
+    await assert.rejects(bot.proxy({ toolkit: "slackbot" }, method, {}), {
+      reason: "permission",
+    });
+  }
+  assert.equal(bot.observe, undefined);
+  assert.equal(
+    composio(
+      () => "",
+      () => {},
+    ).proxy,
+    undefined,
+  );
+});
+
+test("Composio Slackbot consent is owner-only, single-use, bound to the original browser and approved tenant", async (t) => {
+  const f = await setup(t);
+  const { owner, manager, other, target, bot, dashboard, config } = f;
+  const start = { action: "start" };
+  assert.equal((await dashboard("invalid", start)).status, 401);
+  assert.equal(
+    (await dashboard(owner, start, "/admin", "https://untrusted.example"))
+      .status,
+    403,
+  );
+  assert.equal((await dashboard(manager, start)).status, 403);
+  assert.equal(bot.links, 0);
+  await assert.rejects(
+    f.rpc(owner, "slack_broker", {
+      target,
+      actor: owner,
+      operation: "start",
+      nonce: "x".repeat(44),
+    }),
+  );
+  const finish = await f.beginInstall();
+  assert.equal((await dashboard(owner, start)).status, 403);
+  assert.equal(
+    (await (await dashboard(owner, { action: "status" })).json()).reason,
+    "pending",
+  );
+  assert.equal((await dashboard(manager, { action: "cancel" })).status, 403);
+  assert.equal((await dashboard(manager, finish)).status, 403);
+  assert.equal(
+    (await dashboard(owner, { ...finish, target: other })).status,
+    403,
+  );
+  for (const key of ["challenge", "state"])
+    assert.equal(
+      (await dashboard(owner, { ...finish, [key]: crypto.randomUUID() }))
+        .status,
+      403,
+    );
+  for (const suffix of [
+    "&status=success",
+    "&challenge=" + crypto.randomUUID(),
+    "&connected_account_id=ca_mismatch",
+  ])
+    assert.equal(
+      (await f.app(new Request(bot.callbackURL() + suffix))).status,
+      400,
     );
   assert.equal(
-    (await post({ action: "start" }, { enabled: false })).status,
-    503,
+    (
+      await f.app(
+        new Request(edge + "/callback?code=raw&state=" + finish.state),
+      )
+    ).status,
+    400,
   );
-  assert.equal(
-    (await post({ action: "start" }, {}, "https://other.example")).status,
-    403,
+  const done = await Promise.all([
+    dashboard(owner, finish),
+    dashboard(owner, finish),
+  ]);
+  assert.deepEqual(done.map((r) => r.status).sort(), [200, 403]);
+  assert.deepEqual(bot.proxyCalls, ["auth.test"]);
+  const [stored] = await f.as(
+    null,
+    "select company,team,sealed from chief_private.installs",
   );
-  const params = new URL((await (await post({ action: "start" })).json()).url)
-    .searchParams;
-  assert.equal(params.get("scope"), "commands,chat:write,im:history");
-  assert.equal(params.get("team"), config.team);
-  const state = params.get("state");
-  assert.notEqual(digest, state);
-  const redirect = callback(
-    new Request(config.callback + "?code=example&state=" + state),
-    config,
+  assert.equal(stored.team, TEAM);
+  assert.ok(!stored.sealed.includes(bot.account.id));
+  const reference = JSON.parse(
+    await unseal(config.SLACK_TOKEN_ENCRYPTION_KEY, stored),
   );
-  assert.equal(new URL(redirect.headers.get("location")).origin, origin);
-  const finish = { state, code: "example", action: "finish" };
-  assert.equal(
-    (await post({ ...finish, target: crypto.randomUUID() })).status,
-    403,
-  );
-  assert.deepEqual(await (await post(finish)).json(), { connected: true });
-  assert.equal((await post(finish)).status, 403);
-  assert.equal(exchanges, 1);
-  assert.ok(!install.sealed.includes("private-value"));
-  await assert.rejects(unseal(config.key, { ...install, team: "T2" }));
+  assert.deepEqual(Object.keys(reference).sort(), [
+    "account",
+    "config",
+    "toolkit",
+    "user",
+  ]);
+  assert.equal(reference.account, bot.account.id);
   await assert.rejects(
-    unseal(config.key, { ...install, company: crypto.randomUUID() }),
+    unseal(config.SLACK_TOKEN_ENCRYPTION_KEY, { ...stored, company: other }),
   );
-  const slack = services.slack;
-  services.slack = async () => ({ ok: true, revoked: false });
-  assert.equal((await post({ action: "disconnect" })).status, 502);
-  assert.ok(install);
-  services.slack = async () => ({ ok: false, error: "ratelimited" });
-  assert.equal((await post({ action: "disconnect" })).status, 502);
-  assert.ok(install);
-  services.slack = slack;
-  assert.equal((await post({ action: "disconnect" })).status, 200);
-  assert.equal(install, null);
-});
-test("refuses unverified users and unexpected grants", async () => {
-  const target = crypto.randomUUID();
-  const request = (body) =>
-    new Request(config.callback, {
-      method: "POST",
-      headers: { origin, authorization: "Bearer example" },
-      body: JSON.stringify({ target, ...body }),
-    });
-  const finish = {
-    action: "finish",
-    state: crypto.randomUUID(),
-    code: "temporary",
-  };
+  await assert.rejects(
+    unseal(config.SLACK_TOKEN_ENCRYPTION_KEY, { ...stored, team: "TOTHER" }),
+  );
+  await f.pair();
+  bot.revokeFailure = true;
+  assert.equal((await dashboard(owner, { action: "disconnect" })).status, 502);
   assert.equal(
-    (await admin(request(finish), config, { user: async () => null })).status,
-    401,
+    (await f.rpc(owner, "install_status", { target })).revoking,
+    true,
   );
-  for (const change of [
-    { scope: "commands,im:history,chat:write,channels:history" },
-    { is_enterprise_install: true },
-    { app_id: "OTHER" },
-    { team: { id: "T2" } },
-    { authed_user: { scope: "users:read" } },
-    { incoming_webhook: {} },
-    { authed_user: { access_token: "example" } },
-  ]) {
-    const calls = [];
-    const result = await admin(request(finish), config, {
-      user: async () => crypto.randomUUID(),
-      rpc: async (_, args) => {
-        calls.push(args.action);
-        return config.team;
+  assert.equal((await f.slash("tasks")).status, 403);
+  bot.revokeFailure = false;
+  assert.equal((await dashboard(owner, { action: "disconnect" })).status, 200);
+  assert.equal(await f.rpc(owner, "install_status", { target }), null);
+  assert.equal(bot.revocations, 1);
+  await f.install();
+  assert.equal(bot.links, 2);
+  assert.equal((await f.rpc(owner, "install_status", { target })).team, TEAM);
+  await f.flush();
+});
+test("Managed Slack apps, missing user-scope policy and broader grants are rejected before consent", async (t) => {
+  const f = await setup(t);
+  const { bot, owner, dashboard } = f;
+  const auth = bot.auth;
+  const credentials = auth.credentials;
+  const status = async () =>
+    (await dashboard(owner, { action: "status" })).json();
+  for (const attr of [
+    { is_composio_managed: true },
+    { auth_scheme: "API_KEY" },
+    { toolkit: { slug: "slack" } },
+    { status: "DISABLED" },
+    { proxy_config: {} },
+    {
+      credentials: { ...credentials, scopes: SCOPES.join(",") + ",users:read" },
+    },
+    { credentials: { ...credentials, user_scopes: "search:read" } },
+    { credentials: { ...credentials, user_scopes: undefined } },
+    { credentials: { ...credentials, client_id: "different" } },
+    {
+      credentials: {
+        ...credentials,
+        oauth_redirect_uri: "https://example.test/",
       },
-      slack: async () => ({
-        ok: true,
-        app_id: "A1",
-        team: { id: "T1" },
-        scope: "commands,chat:write,im:history",
-        token_type: "bot",
-        access_token: "fixture",
-        bot_user_id: "U1",
-        ...change,
-      }),
-    });
-    assert.equal(result.status, 403);
-    assert.deepEqual(calls, ["consume"]);
+    },
+  ]) {
+    bot.configs = [{ ...auth, ...attr }];
+    const result = await status();
+    assert.equal(result.reason, "bot_config_required");
+    assert.equal(result.enabled, false);
   }
+  bot.configs = [auth, { ...auth, id: "ac_second" }];
+  assert.equal((await status()).enabled, false);
+  assert.equal((await dashboard(owner, { action: "start" })).status, 502);
+  assert.equal(bot.links, 0);
+  assert.equal(bot.proxyCalls.length, 0);
+  await f.flush();
+});
+test("No Composio key or Slack switch cannot silently fall back to a direct Slack authorization", async (t) => {
+  const f = await setup(t, { COMPOSIO_API_KEY: "" });
+  for (const action of ["start", "status"])
+    assert.equal((await f.dashboard(f.owner, { action })).status, 503);
+  assert.equal(f.bot.links, 0);
+  assert.equal((await f.app(new Request(edge + "/callback"))).status, 503);
+  assert.equal(
+    (await f.app(new Request(edge + "/health")).then((r) => r.json())).slack,
+    false,
+  );
+});
+test("A denied, wrong-identity, mismatched or expired broker callback never installs or delivers", async (t) => {
+  const f = await setup(t);
+  const { bot, owner, dashboard, target } = f;
+  const declined = await f.beginInstall("failed");
+  assert.deepEqual(await (await dashboard(owner, declined)).json(), {
+    cancelled: true,
+  });
+  assert.equal(
+    (await dashboard(owner, await f.beginInstall("success", "ca_different")))
+      .status,
+    403,
+  );
+  const expired = await f.beginInstall();
+  await f.as(
+    null,
+    "update chief_private.oauth set expires=now()-interval '1 second'",
+  );
+  assert.equal((await dashboard(owner, expired)).status, 403);
+  assert.equal((await dashboard(owner, { action: "cancel" })).status, 200);
+  bot.identity.bot_id = null;
+  assert.equal((await dashboard(owner, await f.beginInstall())).status, 403);
+  bot.identity.bot_id = "BBOT";
+  bot.identity.team_id = "TOFFSCOPE";
+  assert.equal((await dashboard(owner, await f.beginInstall())).status, 403);
+  assert.equal(bot.revocations, 5);
+  assert.equal((await dashboard(owner, { action: "start" })).status, 403);
+  assert.equal(await f.rpc(owner, "install_status", { target }), null);
+  assert.equal(f.calls.length, 0);
+  await f.flush();
+});
+test("A granted user scope, absent scope snapshot, wider bot scope or different app is refused at activation", async (t) => {
+  const f = await setup(t);
+  const { bot, owner, dashboard, target } = f;
+  const base = structuredClone(bot.account);
+  for (const extra of [
+    { requested_scopes: undefined },
+    { requested_user_scopes: ["users:read"] },
+    { requested_scopes: [...SCOPES, "channels:history"] },
+  ]) {
+    Object.assign(bot.account, base, extra);
+    assert.equal((await dashboard(owner, await f.beginInstall())).status, 403);
+  }
+  assert.equal(bot.proxyCalls.length, 0);
+  Object.assign(bot.account, base);
+  bot.scopes = "commands,chat:write,im:history,files:read";
+  assert.equal((await dashboard(owner, await f.beginInstall())).status, 403);
+  bot.scopes = SCOPES.join(",");
+  bot.identity.app_id = "AOTHER";
+  assert.equal((await dashboard(owner, await f.beginInstall())).status, 403);
+  assert.equal(await f.rpc(owner, "install_status", { target }), null);
+  assert.equal(bot.revocations, 5);
+  await f.flush();
+});
+test("Mandatory toolkit scope drift blocks consent even with a previously eligible config", async (t) => {
+  const f = await setup(t);
+  f.bot.required = { slackbot: ["channels:read"] };
+  const status = await f.dashboard(f.owner, { action: "status" });
+  assert.equal((await status.json()).reason, "permissions_required");
+  assert.equal((await f.dashboard(f.owner, { action: "start" })).status, 502);
+  assert.equal(f.bot.links, 0);
 });

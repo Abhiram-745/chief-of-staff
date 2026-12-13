@@ -1,7 +1,7 @@
 {
   "display_information": {
     "name": "Chief of Staff",
-    "description": "Private coaching and preparation for your next 1:1",
+    "description": "Private task reviews, coaching and 1:1 preparation",
     "background_color": "#245fee"
   },
   "features": {
@@ -18,8 +18,8 @@
       {
         "command": "/chief",
         "url": "https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack",
-        "description": "Prepare a 1:1, rehearse feedback or review follow-ups privately",
-        "usage_hint": "[prep | rehearse | review | notes | inbox]",
+        "description": "Review tasks, prepare a 1:1 or rehearse feedback privately",
+        "usage_hint": "[tasks | prep | rehearse | review | notes | inbox]",
         "should_escape": false
       }
     ]
@@ -29,7 +29,7 @@
       "bot": ["commands", "chat:write", "im:history"]
     },
     "redirect_urls": [
-      "https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack/callback"
+      "https://backend.composio.dev/api/v1/auth-apps/add"
     ]
   },
   "settings": {

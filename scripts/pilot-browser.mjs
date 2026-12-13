@@ -4,8 +4,8 @@ import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { api, browserFixture } from "./browser-fixture.mjs";
-import { TEAM, edge, preview } from "../tests/pilot-fixture.js";
-import { SCOPES } from "../supabase/functions/_shared/pilot.js";
+import { edge, preview } from "../tests/pilot-fixture.js";
+import { slackConsent } from "../tests/slackbot-fixture.js";
 
 export function pilotBrowser(f, integrations = true) {
   const { as, rpc, owner, manager, target, app } = f;
@@ -76,25 +76,21 @@ export function pilotBrowser(f, integrations = true) {
         try {
           if (!integrations)
             assert.ok(url.origin === api && !path.startsWith("/functions/"));
-          if (
-            url.origin === "https://slack.com" &&
-            path === "/oauth/v2/authorize"
-          ) {
-            assert.equal(id, owner);
-            assert.equal(url.searchParams.get("team"), TEAM);
-            assert.equal(url.searchParams.get("scope"), SCOPES.join(","));
+          // Both grants go through hosted Composio consent. A direct Slack
+          // OAuth request or arbitrary redirect is a test failure.
+          if (url.origin === "https://connect.composio.dev") {
+            if (url.href === slackConsent) {
+              assert.equal(id, owner);
+              return move(f.bot.callbackURL());
+            }
+            assert.equal(id, manager);
             assert.equal(
-              url.searchParams.get("redirect_uri"),
-              edge + "/callback",
+              url.href,
+              "https://connect.composio.dev/link/fixture_only",
             );
-            return move(
-              edge +
-                "/callback?code=example&state=" +
-                url.searchParams.get("state"),
-            );
+            assert.equal(typeof f.callbackURL, "function");
+            return move(f.callbackURL());
           }
-          // No work-provider OAuth, even in the browser harness. A request to
-          // any work provider or its Edge connector is a failed smoke test.
           assert.ok(!path.startsWith("/functions/v1/slack/linear"));
           assert.equal(url.origin, api);
           if (path === "/auth/v1/token")

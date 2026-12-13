@@ -206,7 +206,7 @@ export function menu(s, data, home = false) {
           button("review", "Review follow-ups", {}, next.id === "review"),
         ),
         divider,
-        header("Coach inbox"),
+        header("Follow-through"),
         section(
           (data.unread ? data.unread + " unread" : "You’re up to date") +
             " · " +
@@ -217,7 +217,7 @@ export function menu(s, data, home = false) {
           data.preferences.paused
             ? "Inbox deliveries paused. You can still ask for help."
             : data.preferences.zone
-              ? "Inbox only · " + data.preferences.zone
+              ? "Private reminders · " + data.preferences.zone
               : "Set a time zone under Notifications on your dashboard.",
         ),
         actions(
@@ -335,7 +335,9 @@ export function editor(s, c, kind, initial = "", method) {
         context(
           "Only these notes and the local date go to the coach. Slack may retain submissions. Your dashboard saves only the action you confirm.",
         ),
-        depth(),
+        s.modelConfigured
+          ? depth()
+          : context("Playbook guidance only. AI coaching is off."),
       ],
       meta,
       "draft",
@@ -352,7 +354,9 @@ export function editor(s, c, kind, initial = "", method) {
         ? [field("opening", "Try your opening", initial, 1200)]
         : []),
       technique(selected),
-      depth(),
+      s.modelConfigured
+        ? depth()
+        : context("Playbook guidance only. AI coaching is off."),
       context(
         "The coach uses just this context and one technique. You’ll review the result before saving anything.",
       ),

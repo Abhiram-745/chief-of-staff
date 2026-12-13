@@ -37,4 +37,5 @@ jobs:
           npm run smoke
           npm run smoke:pilot
           npm run smoke:work
+          npm run smoke:todoist
           npm run smoke:sample

@@ -1,10 +1,10 @@
 // Browser, signed Slack actions, Edge handlers and local PostgreSQL in one
 // process. The network boundary is replaced. Never use real installations.
-import { once } from "node:events";
+import { closedTick } from "./work-clock.mjs";
 import assert from "node:assert/strict";
 import { pilotBrowser } from "./pilot-browser.mjs";
 import { signalFixture } from "../tests/signal-fixture.js";
-import { user, edge, preview } from "../tests/pilot-fixture.js";
+import { preview } from "../tests/pilot-fixture.js";
 import { postgres } from "./postgres-fixture.mjs";
 
 const native = process.argv[2] ? await postgres(process.argv[2], true) : null;
@@ -24,59 +24,7 @@ const oneItem = async () =>
     (i) => i.facts.key === sample.items[0].facts.key,
   );
 async function closedBrowser() {
-  assert.equal(browser.open, 0);
-  const health = await rpc("service", "pilot_health");
-  assert.equal(health.cron, Boolean(native));
-  assert.equal(health.sources, 1);
-  assert.equal(health.installs, 1);
-  await assert.rejects(rpc(owner, "pilot_health"));
-  assert.equal(provider.posts.length, 0);
-  await f.db.exec(`
-    create schema net;
-    create table net.local_dispatch (ticket uuid unique not null);
-    create function net.http_post(url text,body jsonb,timeout_milliseconds int)
-      returns bigint language plpgsql as $$
-    begin
-      if url<>'${edge}/work-sync' or body-'ticket'<>'{}'::jsonb then raise exception 'Unexpected dispatch'; end if;
-      insert into net.local_dispatch values((body->>'ticket')::uuid);
-      perform pg_notify('local_work','queued');
-      return 1;
-    end $$;`);
-  await as(
-    null,
-    "update chief_private.work_sources set next_check=now()-interval '1 second'",
-  );
-  if (native) {
-    await native.query("listen local_work");
-    const event = once(native, "notification", {
-      signal: AbortSignal.timeout(78000),
-    });
-    console.log("All browsers closed, waiting for a real local pg_cron tick");
-    await native.query(
-      "select cron.schedule('test-project-check','* * * * *','select chief_private.work_tick()')",
-    );
-    const [notice] = await event;
-    assert.equal(notice.channel, "local_work");
-    await native.query("select cron.unschedule('test-project-check')");
-  } else {
-    assert.equal(await one(null, "chief_private.work_tick()"), 1);
-  }
-  const [job, ...extras] = await as(
-    null,
-    "select ticket from net.local_dispatch",
-  );
-  assert.deepEqual(extras, []);
-  assert.equal(await one(null, "chief_private.work_tick()"), 0);
-  const results = await Promise.all([
-    f.dispatch(job.ticket),
-    f.dispatch(job.ticket),
-  ]);
-  assert.deepEqual(results.sort(), [204, 403]);
-  await f.flush();
-  assert.equal(browser.open, 0);
-  assert.equal(provider.posts.length, 1);
-  assert.equal(provider.posts[0].channel, user);
-  assert.equal(provider.posts[0].method, "chat.postMessage");
+  const job = await closedTick(f, browser, native);
   const text = JSON.stringify(provider.posts[0].blocks);
   for (const expected of [
     "QA sign-off",
@@ -151,7 +99,10 @@ try {
         "Disconnect workspace",
       ])
         assert.equal(await button(name).count(), 0);
-      await page.getByRole("link", { name: "Open sample" }).waitFor();
+      assert.equal(
+        await page.getByRole("link", { name: "Open sample" }).count(),
+        0,
+      );
       await page.keyboard.press("Escape");
       const failure = Promise.withResolvers();
       await page.route(
@@ -218,16 +169,14 @@ try {
     await f.dm(await page.getByLabel(/DM this command/).inputValue());
     await update(page);
     await button("Unlink my account").waitFor();
-    await page.getByText(/Try a blocker/).waitFor();
     assert.equal(await page.getByText(/Linear/).count(), 0);
     assert.equal(
-      await page
-        .getByRole("link", { name: "Open sample" })
-        .getAttribute("href"),
-      "/sample",
+      await page.getByRole("link", { name: "Open sample" }).count(),
+      0,
     );
+    await page.getByText(/owner needs to enable read-only Todoist/).waitFor();
     await capture("paired");
-    await page.getByRole("link", { name: "Open sample" }).click();
+    await page.goto(preview + "/sample");
     await page
       .getByRole("button", { name: "Review draft", exact: true })
       .waitFor();
