@@ -205,3 +205,31 @@ test("Vercel cleanup is pinned, read-only by default, redacted and refuses mixed
   assert.deepEqual(calls.slice(-4), ["GET", "GET", "DELETE", "GET"]);
   assert.deepEqual(rows, [good]);
 });
+
+test("preview operator pins protected project, repository and preview target", async () => {
+  const { previewPlan } = await import("../scripts/protected-preview.mjs");
+  const { project, team } = await import("../scripts/dashboard-env.mjs");
+  const info = {
+    id: project,
+    accountId: team,
+    link: { type: "github", repoId: 1493137132 },
+    ssoProtection: { deploymentType: "standard_protection" },
+  };
+  const sha = "a".repeat(40);
+  assert.deepEqual(previewPlan(info, sha), [
+    "deploy",
+    "--target=preview",
+    "--yes",
+    "--meta",
+    "pilotCommit=" + sha,
+  ]);
+  for (const change of [
+    { id: "other" },
+    { accountId: "other" },
+    { link: null },
+    { ssoProtection: null },
+    { ssoProtection: { deploymentType: "production" } },
+  ])
+    assert.throws(() => previewPlan({ ...info, ...change }, sha));
+  assert.throws(() => previewPlan(info, "main"));
+});

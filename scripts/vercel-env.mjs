@@ -7,17 +7,24 @@ import {
   frameworkSetting,
   removeFrameworkIds,
 } from "./dashboard-env.mjs";
+const env = process.env;
+if (env.VERCEL_ENV === "production" || env.VERCEL_TARGET_ENV === "production")
+  throw Error(
+    "Production is disabled. Create a new Preview with --target=preview. Redeploying a production build keeps its target.",
+  );
+if (env.VERCEL_PROJECT_ID && env.VERCEL_PROJECT_ID !== project)
+  throw Error(
+    "Wrong Vercel project. Select the approved pilot project in PILOT.md.",
+  );
+if (env.VERCEL_ORG_ID && env.VERCEL_ORG_ID !== team)
+  throw Error("Wrong Vercel team. Select the pilot team in PILOT.md.");
 if (
-  process.env.VERCEL_ENV === "production" ||
-  process.env.VERCEL_TARGET_ENV === "production" ||
-  (process.env.VERCEL === "1" && process.env.VERCEL_ENV !== "preview") ||
-  (process.env.VITE_SERVER_COACH_ENABLED === "true" &&
-    process.env.VERCEL_ENV !== "preview") ||
-  (process.env.VERCEL_PROJECT_ID &&
-    process.env.VERCEL_PROJECT_ID !== project) ||
-  (process.env.VERCEL_ORG_ID && process.env.VERCEL_ORG_ID !== team)
+  (env.VERCEL === "1" || env.VITE_SERVER_COACH_ENABLED === "true") &&
+  env.VERCEL_ENV !== "preview"
 )
-  throw Error("This pilot requires the approved protected Vercel preview.");
+  throw Error(
+    "Preview environment missing. Check the deployment target and automatic system environment variables.",
+  );
 removeFrameworkIds(process.env);
 for (const name of Object.keys(process.env)) {
   if (!name.startsWith("VITE_")) continue;
