@@ -220,7 +220,7 @@ try {
             return reply(inbox);
           case "/rest/v1/rpc/install_status":
             return reply(
-              installed ? { team: "T0CS2LJ77RS", revoking: false } : null,
+              installed ? { team: "TFIXTURE", revoking: false } : null,
             );
           case "/rest/v1/rpc/admin_activity":
             if (owner)
@@ -229,6 +229,8 @@ try {
               ]);
             break;
           case "/functions/v1/slack/admin":
+            if (owner && !installed && request.postDataJSON().action === "status")
+              return reply({ enabled: true, team: "TFIXTURE", reason: "ready" });
             if (owner && request.postDataJSON().action === "disconnect") {
               installed = false;
               return reply({ disconnected: true });
