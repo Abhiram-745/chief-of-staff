@@ -16,8 +16,24 @@ test("Private Slack Home and /chief flows share versioned switches, 1:1 prep and
   const body = JSON.stringify(manager);
   assert.match(
     body,
-    /Direct reports.*Maya Chen.*Upcoming 1:1s.*Open commitments.*Flows.*Connect Google Calendar/,
+    /Direct reports.*View privately.*Next 1:1.*Flows.*Connect Google Calendar/,
   );
+  assert.doesNotMatch(body, /Maya Chen|hand-off guide|Get the final copy/);
+  const reports = manager.blocks.find(
+    (b) => b.accessory?.action_id === "flow_reports",
+  ).accessory;
+  await f.click("flow_reports", JSON.parse(reports.value), manager);
+  assert.equal(f.view().type, "modal");
+  assert.match(
+    JSON.stringify(f.view()),
+    /Direct reports.*Maya Chen.*Upcoming 1:1s.*Open commitments/,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(f.view()),
+    /Private unselected|Weekly company health/,
+  );
+  await f.click("flow_reports", { link: crypto.randomUUID() }, manager);
+  assert.doesNotMatch(JSON.stringify(f.view()), /Maya Chen|hand-off guide/);
   assert.doesNotMatch(
     body,
     /Weekly company health|exec_digest|Private unselected|ca_test_|access_token/,

@@ -1,7 +1,7 @@
 import { uuid } from "../_shared/pilot.js";
 import { day } from "../_shared/playbookSuggestions.js";
 import { fileId } from "../composio/providers.js";
-import { loading, changed, flowView } from "./views.js";
+import { loading, changed, flowView, reportView } from "./views.js";
 import { coaching } from "./coaching.js";
 import {
   button,
@@ -290,8 +290,14 @@ async function navigate(s, p, id, receipt, publish) {
   if (!v?.id) return;
   let next;
   try {
-    const m = metadata(s, a.value);
-    next = await review(s, id, m, receipt);
+    if (id === "reports") {
+      if (p.view?.type !== "home" || JSON.parse(a.value).link !== s.link)
+        throw Error("Stale pairing");
+      next = await reportView(s);
+    } else {
+      const m = metadata(s, a.value);
+      next = await review(s, id, m, receipt);
+    }
   } catch {
     next = changed();
   }

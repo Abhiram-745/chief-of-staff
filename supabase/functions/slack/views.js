@@ -1,4 +1,4 @@
-import { flowBlocks, performanceHome } from "./home.js";
+import { flowBlocks, performanceHome, reportBlocks } from "./home.js";
 import { playbook } from "../_shared/pilot.js";
 
 // All user and model text goes into plain_text. Block IDs, actions and URLs
@@ -250,6 +250,18 @@ export async function homeView(s, data) {
     settings,
     connections,
   });
+}
+export async function reportView(s) {
+  const [data, records] = await Promise.all([
+    s.read("home"),
+    s.performance("overview"),
+  ]);
+  if (!data || !records?.manager || !(await s.read("guard"))) return changed();
+  return modal(
+    "Private team review",
+    reportBlocks(s, records, data.preferences.zone),
+    scope(s, data),
+  );
 }
 export async function flowView(s) {
   const [data, records, url] = await Promise.all([

@@ -12,6 +12,27 @@ The repository is ahead of London. Use fictional fixtures only. Keep public dist
 | Scheduling | The existing `private-coach-inbox` timer was active. No App Home or project schedule was active. London lacked `pg_net`. Local pg_cron tests substitute a private SQL capture for HTTP. |
 | Web | Protected deployment of this commit remains unverified. Today supports the existing follow-up and Todoist workflows. The new normalised data and aggregate APIs, Slack Home and Flows still need their full React views. |
 
+## Remaining pilot work
+
+### Engineering
+
+- [ ] Connect React Today to the new manager signal and completed-action projections. Merge existing follow-ups once by stable ID. Carry draft edits, snooze, dismissal and resolution across both clients using the current record version. Cover stale edits, revoked access, loading and retry states.
+- [ ] Wire People to confirmed reporting lines, goals, calendar meetings and non-dashboard commitments. Keep existing dashboard records and manual 1:1 workflows available. Check repeated imports, moved or cancelled meetings and expired connections.
+- [ ] Add the server-backed Flows toggles to the web UI. Distinguish them from the existing browser-only Routines previews. Show opt-in, time zone, quiet hours, pause, scheduler availability and failed deliveries accurately.
+- [ ] Build the owner and manager Connections UI for the new catalogue. Include consent, project selection, separate owner assignment and manager mapping, calendar rescan, reconnect, disconnect and pending revocation. Keep Slack and Todoist setup intact. Add reviewed trigger provisioning and a way to confirm the resource and last verified event.
+- [ ] Build the Exec tabs for Org, Team, Manager consistency and Programme progress from the aggregate API. Verify expired roles, the minimum cohort of five and suppression of small groups. Present recorded adoption and follow-through accurately. Training completion needs its own verified data.
+- [ ] Test the finished screens in light and dark modes at 390 and 1440 pixels, with keyboard navigation, focus restoration, mobile dialogs and browser reloads. Retain the existing 360 and 1280 pixel regression journeys.
+- [ ] Review controlled connector support before enabling it. GitHub and Jira need real payload and permission checks. The existing GitHub profile is for read access to public data only. Calendar candidate selection and single-document Drive extraction need provider validation. Gmail, HubSpot and Notion only have consent profiles. Leave Linear disconnected.
+- [ ] Review Sam's approved programme, versions and company overlays. The current implementation retrieves a starter skill by topic and scoped confirmed context. Vector search has no populated embeddings. Evaluate safe coaching output with fictional cases before enabling a model budget.
+- [ ] Exercise redacted operational monitoring and recovery for delayed queues, failed revocations, lost acknowledgements and provider limits. Check retention, expiry and removal of derived data. Review remaining [security evidence and gaps](SECURITY-CHECKLIST.md).
+
+### Owner and operator gates
+
+- [ ] Reconcile the six local migrations and the v16 Edge baseline. Approve, deploy and verify the London changes as described below. Preserve existing records, bindings and encryption keys.
+- [ ] Verify the protected Preview build and exact origin. Resolve Composio access, configure only approved toolkits and signing secrets, and obtain explicit approval for the requested Slack scopes.
+- [ ] Approve restricted scheduling and verify real worker health. Choose a single authorized work source and one fictional project for the test. Prove the Slack install, verified pairing, one private card with the browser closed, cross-client decisions, quiet hours, retry, revocation and tenant isolation. Cached Slack Home should show counts and meeting times. Report details require **View privately**.
+- [ ] Keep model access optional, staff sending disabled and production out of scope. The live pilot remains unverified until the above checks pass.
+
 ## Reconcile London before deployment
 
 1. Verify the project ID, region, health and migration ledger again. Use the project-scoped Management API with a protected operator session. Compare `GET /v1/projects/yqbpriwuamhopfjpanst`, `GET /v1/projects/yqbpriwuamhopfjpanst/database/migrations` and `GET /v1/projects/yqbpriwuamhopfjpanst/functions` on `api.supabase.com`. Compare the deployed Slack bundle with the v16 baseline and review the diff to the release SHA. Stop on unexpected drift. Keep the existing binding and token encryption key.

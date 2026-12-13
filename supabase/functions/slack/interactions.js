@@ -115,7 +115,7 @@ async function replace(s, view_id, view, hash) {
   await s.call("views.update", { view_id, view, ...(hash && { hash }) });
 }
 
-// Timed refreshes carry counts only. Reveal a manager's details when they open Home.
+// Timed refreshes carry counts only. Report details require a private modal.
 export async function publishHome(s, summaryOnly = false) {
   const data = s.link ? await s.read("home") : null;
   await s.call("views.publish", {
