@@ -210,6 +210,11 @@ export function slackbotFixture(config, team, edge, provider, calls) {
         status: 200,
         data: {
           ok: true,
+          ...(method === "chat.postMessage" &&
+            body.body.text === "Performance OS · Private update" && {
+              channel: "DM123",
+              ts: "1700000001.000014",
+            }),
           ...(method === "chat.startStream" && { ts: "1700000001.000013" }),
           view: { id: "V123", hash: "hash" },
         },

@@ -1,3 +1,4 @@
+import { flowAction, flowWrite, flowInteraction } from "./flows.js";
 import { calendarAction, reviewCalendar } from "./calendar.js";
 import { isWork, workWrite, workInteraction } from "./card.js";
 import { interact, isWrite, publishHome } from "./interactions.js";
@@ -250,10 +251,14 @@ export function slackHandler(config, backend) {
       const s = await backend.route(
         team,
         actor,
-        isWrite(payload) || workWrite(payload) ? null : receipt,
+        isWrite(payload) || workWrite(payload) || flowWrite(payload)
+          ? null
+          : receipt,
       );
       if (!s) return denied();
       if (s.duplicate) return ack();
+      if (flowAction(payload))
+        return await flowInteraction(s, payload, receipt, publishHome);
       if (calendarAction(payload)) return await reviewCalendar(s, payload);
       if (isWork(payload)) return await workInteraction(s, payload, receipt);
       return await interact(s, payload, receipt);

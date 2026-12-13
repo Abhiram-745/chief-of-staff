@@ -429,3 +429,7 @@ export async function workInteraction(s, p, receipt) {
     return update(changed());
   }
 }
+
+// Performance cards are direct messages. Native plain-text blocks prevent
+// mentions, unfurls and formatting supplied by a provider or language model.
+export { shoulderCard } from "./flow-cards.js";

@@ -11,7 +11,7 @@ import { Drafts, Digest, Routines, Playbook } from "./Routines.jsx";
 import { nextOccurrence, reviewPlan } from "./routines.js";
 import { recordOutcome, carryForward, shareText } from "./workflow.js";
 import { Account, client, Invite, Slack, SlackInbox } from "./Account.jsx";
-import { suggestOpening } from "./supabase/functions/slack/coaching.js";
+import { suggestOpening } from "./coach/opening.js";
 import React, { useState, useEffect, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {

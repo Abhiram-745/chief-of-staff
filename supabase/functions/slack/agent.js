@@ -93,15 +93,27 @@ async function answer(s, mode, input) {
     ];
   const home = await s.read("home");
   if (!home) return null;
-  const meetings = (await s.read("meetings"))?.meetings || [];
-  const next = meetings.find((m) => !m.past);
-  const focus = next || meetings[0];
+  const records = await s.performance("overview");
+  if (!records?.manager)
+    return [
+      "Manager workspace unavailable",
+      "Check your access in Connections.",
+    ];
+  const next = records.people
+    .flatMap((p) => p.meetings)
+    .filter((m) => Date.parse(m.start) >= Date.now())
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))[0];
+  const focus = mode === "prep" || mode === "brief" ? next : null;
+  const signals = records.signals.filter(
+    (x) => ["new", "sent"].includes(x.state) && x.kind !== "recognise",
+  );
+  const first = signals[0];
   if ((mode === "prep" || mode === "brief") && !next)
     return [
       "No upcoming 1:1",
       "Choose a meeting in People or schedule a 1:1 from Today.",
     ];
-  const count = home.work?.count || 0;
+  const count = (home.work?.count || 0) + signals.length;
   if (mode === "signal_explain" && !count && !home.overdue)
     return [
       "No current signal",
@@ -117,24 +129,52 @@ async function answer(s, mode, input) {
     home.upcoming +
     " upcoming 1:1(s).";
   const context = focus
-    ? await s.read("context", focus.id)
+    ? (await s.performance("meeting", focus.id, focus.version))?.context
     : { today: home.today, commitments: [] };
   if (!context) return null;
+  // Do not guess which employee is meant by an unscoped rehearsal.
+  // For personal memory the manager opens a specific meeting or card.
+  if (mode === "feedback_draft" || mode === "rehearse")
+    context.skill = await s.performance("skill", null, null, {
+      topic: "feedback",
+    });
+  if (context.evidence)
+    context.update = context.evidence.map((x) => x.title).join(" · ");
   const aggregate = mode === "signal_explain" || mode === "digest";
   const result = await s.generate({
     kind: mode,
     input,
-    technique:
-      mode === "feedback_draft" ? "feedback" : home.preferences.technique,
+    technique: ["feedback_draft", "rehearse"].includes(mode)
+      ? "feedback"
+      : home.preferences.technique,
     context: aggregate
-      ? { today: home.today, summary, update: summary, commitments: [] }
+      ? {
+          today: home.today,
+          summary,
+          update: first?.why || summary,
+          commitments: [],
+        }
       : context,
   });
   const guard = await s.read("guard");
   if (!guard || guard.revision !== home.revision) return null;
+  if (focus && !(await s.performance("meeting", focus.id, focus.version)))
+    return null;
+  if (
+    aggregate &&
+    first &&
+    !(await s.performance("signal", first.id, first.version))
+  )
+    return null;
   const p = result.suggestion;
   const lines = aggregate
-    ? [summary, p.question, p.next, "Review the source in /chief tasks."]
+    ? [
+        summary,
+        ...(first ? [first.why, first.unknown] : []),
+        p.question,
+        p.next,
+        "Review the evidence in Home or Today.",
+      ]
     : ["draft", "capture_extract"].includes(mode)
       ? [
           "Proposal only · nothing saved",

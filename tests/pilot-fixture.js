@@ -85,7 +85,8 @@ export async function pilotFixture(database, provider = {}) {
       id,
       sql,
       ...Object.entries(args).map(([key, value]) =>
-        name === "work_observe" && key === "issues"
+        (name === "work_observe" && key === "issues") ||
+        (name === "evaluate_job" && key === "results")
           ? JSON.stringify(value)
           : value,
       ),

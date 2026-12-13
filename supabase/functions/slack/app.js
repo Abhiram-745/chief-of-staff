@@ -46,6 +46,38 @@ export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
     const capped = Number.isInteger(budget) && budget >= 1 && budget <= 10000;
     const identity = { target, who, link };
     return {
+      performance: (
+        operation,
+        subject = null,
+        expected = null,
+        details = {},
+        receipt = null,
+      ) =>
+        rpc("performance_slack", {
+          ...identity,
+          operation,
+          subject,
+          expected,
+          details,
+          receipt,
+        }),
+      async notes(id) {
+        if (!link || !configured(env, "googledrive")) return null;
+        const ref = await rpc("performance_slack", {
+          ...identity,
+          operation: "drive",
+        });
+        if (!ref || ref.config !== env("COMPOSIO_GOOGLEDRIVE_AUTH_CONFIG_ID"))
+          return null;
+        const drive = composio(env, request, "googledrive");
+        await drive.verify(ref);
+        const excerpt = await drive.notes(ref, id);
+        const current = await rpc("performance_slack", {
+          ...identity,
+          operation: "drive",
+        });
+        return current?.id === ref.id ? excerpt : null;
+      },
       modelConfigured: Boolean(capped && env("OPENAI_API_KEY")),
       read: async (section, source = null) => {
         const read = rpc("pilot_read", { ...identity, section, source });

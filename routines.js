@@ -1,4 +1,4 @@
-import { suggestOpening } from "./supabase/functions/slack/coaching.js";
+import { suggestOpening } from "./coach/opening.js";
 
 export function localDate(date) {
   return [

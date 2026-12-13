@@ -11,3 +11,7 @@ verify_jwt = true
 # verified dashboard origin, current Auth session and server-derived role.
 [functions.composio]
 verify_jwt = false
+
+# Only a service-authorised request or a short-lived, single-use scheduled wake.
+[functions.worker]
+verify_jwt = false

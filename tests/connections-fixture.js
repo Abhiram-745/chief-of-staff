@@ -104,6 +104,21 @@ export async function connectionFixture(db, extra = {}) {
       revocations.push(record.id);
       return Response.json({ connected_account: record });
     }
+    if (
+      path === "tools/execute/GITHUB_GET_AN_ISSUE" ||
+      path === "tools/execute/GITHUB_GET_A_PULL_REQUEST"
+    ) {
+      assert.equal(body.arguments.owner, "fixture");
+      assert.equal(body.arguments.repo, "project");
+      const number = body.arguments.issue_number || body.arguments.pull_number;
+      reads.push(body);
+      await overrides.beforeRead?.();
+      if (overrides.unavailable) return new Response(null, { status: 503 });
+      return Response.json({
+        successful: true,
+        data: overrides.issues?.[number] || overrides.issue,
+      });
+    }
     if (path === "tools/execute/GOOGLECALENDAR_EVENTS_LIST") {
       assert.equal(body.arguments.calendarId, "primary");
       assert.equal(body.arguments.singleEvents, true);

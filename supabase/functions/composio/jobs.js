@@ -1,6 +1,6 @@
 import { composio } from "../slack/composio.js";
 import { calendarCandidates } from "./events.js";
-import { workIdentity } from "./providers.js";
+import { configured, workIdentity } from "./providers.js";
 
 // Verification uses the job's immutable reference, never a caller-supplied
 // account or tool. The worker must still recheck local authority before posting.
@@ -14,7 +14,12 @@ export async function connectionJob(env, request, rpc, job, guard, send) {
     await api.revoke(ref);
     return !!(await control("revoked"));
   }
-  if (ref.user !== workIdentity(ref.toolkit, job.company, job.manager))
+  if (
+    !configured(env, ref.toolkit) ||
+    env("COMPOSIO_" + ref.toolkit.toUpperCase() + "_AUTH_CONFIG_ID") !==
+      ref.config ||
+    ref.user !== workIdentity(ref.toolkit, job.company, job.manager)
+  )
     return false;
   let choices;
   try {

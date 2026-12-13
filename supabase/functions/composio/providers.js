@@ -60,10 +60,11 @@ export function approvedRead(toolkit, call) {
   };
   if (toolkit === "googlecalendar")
     return {
-      calendar: async (ref, at = new Date()) => {
+      calendar: async (ref, at = new Date(), end = null) => {
         const range = {
           timeMin: at.toISOString(),
-          timeMax: new Date(+at + 28 * 86400000).toISOString(),
+          timeMax:
+            end?.toISOString() || new Date(+at + 28 * 86400000).toISOString(),
         };
         let token,
           items = [];
