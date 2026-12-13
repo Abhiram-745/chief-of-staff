@@ -136,6 +136,19 @@ export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
     };
     return {
       origin: config.origin,
+      async dashboardLink(destination) {
+        if (!linked || !["connections", "settings"].includes(destination))
+          return null;
+        return (
+          config.origin +
+          "/#" +
+          new URLSearchParams({
+            [destination]: await digest(
+              install.company + ":" + install.manager,
+            ),
+          })
+        );
+      },
       async calendarLink() {
         if (
           !linked ||
@@ -359,7 +372,7 @@ export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
     const install = await rpc("pilot_home_ticket", { nonce });
     const s = session(install, install?.actor);
     if (!s?.link) return unavailable(403);
-    await publishHome(s);
+    await publishHome(s, true);
     await rpc("pilot_home_ticket", { nonce, acknowledge: true });
     return new Response(null, { status: 204 });
   }

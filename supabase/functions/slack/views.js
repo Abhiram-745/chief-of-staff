@@ -1,3 +1,4 @@
+import { flowBlocks, performanceHome } from "./home.js";
 import { playbook } from "../_shared/pilot.js";
 
 // All user and model text goes into plain_text. Block IDs, actions and URLs
@@ -231,6 +232,38 @@ export function menu(s, data, home = false) {
     : modal("Chief of Staff", blocks, data && scope(s, data));
 }
 
+export async function homeView(s, data) {
+  const base = menu(s, data, true);
+  if (!data || !s.performance) return base;
+  const records = await s.performance("overview");
+  if (!records) return menu(s, null, true);
+  const [health, calendar, settings, connections] = await Promise.all([
+    records.exec ? s.performance("exec") : null,
+    records.manager ? s.calendarLink() : null,
+    s.dashboardLink("settings"),
+    s.dashboardLink("connections"),
+  ]);
+  if (!(await s.read("guard"))) return menu(s, null, true);
+  return performanceHome(s, base, records, health, calendar, {
+    prefs: data.preferences,
+    home: data,
+    settings,
+    connections,
+  });
+}
+export async function flowView(s) {
+  const [data, records, url] = await Promise.all([
+    s.read("home"),
+    s.performance("overview"),
+    s.dashboardLink("settings"),
+  ]);
+  if (!data || !records) return changed();
+  return modal(
+    "Private flows",
+    flowBlocks(s, records, data.preferences, url),
+    scope(s, data),
+  );
+}
 export const loading = (label = "Opening your workspace…") =>
   modal("Chief of Staff", [
     section(label),

@@ -20,7 +20,7 @@
         "command": "/chief",
         "url": "https://yqbpriwuamhopfjpanst.supabase.co/functions/v1/slack",
         "description": "Review tasks, prepare a 1:1 or rehearse feedback privately",
-        "usage_hint": "[tasks | prep | rehearse | review | notes | inbox]",
+        "usage_hint": "[tasks | prep | rehearse | review | notes | inbox | flows]",
         "should_escape": false
       }
     ],

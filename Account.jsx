@@ -19,7 +19,15 @@ import {
 const installEnabled = externalProjects;
 
 // Strip OAuth data before initializing Supabase Auth or rendering the page.
-let connectionReturn, calendarRequest;
+let connectionReturn, calendarRequest, destination;
+if (/^#(settings|connections)=/.test(location.hash)) {
+  const params = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, "", location.pathname);
+  const key = params.has("settings") ? "settings" : "connections";
+  const hint = params.get(key);
+  if (!sampleRoute && params.size === 1 && hint?.length === 44)
+    destination = { key, hint };
+}
 if (location.hash.startsWith("#calendar=")) {
   const hint = new URLSearchParams(location.hash.slice(1)).get("calendar");
   history.replaceState(null, "", location.pathname);
@@ -241,6 +249,7 @@ function Workspaces({ user, Dashboard }) {
   const [selected, select] = useState(null);
   const [join, setJoin] = useState(false);
   const [error, setError] = useState(false);
+  const [landing, setLanding] = useState(null);
   async function load(preferred) {
     setError(false);
     setSpaces(null);
@@ -252,6 +261,19 @@ function Workspaces({ user, Dashboard }) {
     if (error) {
       setError(true);
       return;
+    }
+    if (destination) {
+      const { key, hint } = destination;
+      destination = null;
+      for (const row of data) {
+        if ((await calendarHint(row.company_id, user)) !== hint) continue;
+        preferred = row.company_id;
+        setLanding({
+          company: preferred,
+          panel: key === "settings" ? "inbox" : "connect",
+        });
+        break;
+      }
     }
     if (calendarRequest) {
       const hint = calendarRequest;
@@ -372,7 +394,11 @@ function Workspaces({ user, Dashboard }) {
         key={selected}
         space={current}
         slackOutcome={outcome}
-        clearOutcome={() => setOutcome("")}
+        slackLanding={landing?.company === selected ? landing.panel : null}
+        clearOutcome={() => {
+          setOutcome("");
+          setLanding(null);
+        }}
         switchSpace={() => load(null)}
         reload={() => load(selected)}
       />
@@ -694,7 +720,7 @@ export function SlackInbox({
                         ? setup?.reason === "permissions_required"
                           ? "Slackbot requires additional permissions. Keep the connection paused and review the app configuration."
                           : setup?.reason === "bot_config_required"
-                            ? "Check the Slackbot configuration in Composio. Use your own app and only the three pilot bot permissions."
+                            ? "Check the Slackbot configuration in Composio. Use your own app and only the seven reviewed bot permissions."
                             : setup?.reason === "access_required" ||
                                 setup?.reason === "unavailable"
                               ? "Couldn’t verify the Slackbot connection. Check the workspace setup, then refresh."

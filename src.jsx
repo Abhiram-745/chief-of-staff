@@ -195,6 +195,7 @@ function App({
   reload,
   exitDemo,
   slackOutcome,
+  slackLanding,
   clearOutcome,
 }) {
   const [today, setToday] = useState(() => new Date());
@@ -232,7 +233,11 @@ function App({
   );
   const [page, setPage] = useState("Today");
   const [panel, setPanel] = useState(
-    slackOutcome ? { type: "connect", outcome: slackOutcome } : null,
+    slackOutcome
+      ? { type: "connect", outcome: slackOutcome }
+      : slackLanding
+        ? { type: slackLanding }
+        : null,
   );
   // Slack and the dashboard use the same optimistic revision. Never swap a
   // snapshot under an open editor or an in-flight save.

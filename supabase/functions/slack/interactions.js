@@ -21,6 +21,7 @@ const blockText = (view, id) =>
 const pickerKinds = ["prep", "rehearse", "notes"];
 const readOps = ["pause", "snooze", "resume", "cancel", "read", "done"];
 const commands = {
+  flows: "flows",
   tasks: "tasks",
   task: "tasks",
   prep: "prep",
@@ -61,6 +62,7 @@ function current(data, meta) {
   return data;
 }
 async function loadView(s, id, value, view, meta) {
+  if (id === "flows" && s.performance) return ui.flowView(s);
   if (pickerKinds.includes(id))
     return ui.picker(s, await s.read("meetings"), id);
   if (
@@ -113,11 +115,12 @@ async function replace(s, view_id, view, hash) {
   await s.call("views.update", { view_id, view, ...(hash && { hash }) });
 }
 
-export async function publishHome(s) {
+// Timed refreshes carry counts only. Reveal a manager's details when they open Home.
+export async function publishHome(s, summaryOnly = false) {
   const data = s.link ? await s.read("home") : null;
   await s.call("views.publish", {
     user_id: s.actor,
-    view: ui.menu(s, data, true),
+    view: summaryOnly ? ui.menu(s, data, true) : await ui.homeView(s, data),
   });
 }
 

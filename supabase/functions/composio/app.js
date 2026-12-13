@@ -55,6 +55,28 @@ export function integrations(env, request = fetch) {
           who,
           { target, action, provider, resource, state, challenge, code },
         ) => {
+          if (action === "catalogue") {
+            const check = (tool) =>
+              rpc("tool_connection", {
+                target,
+                who,
+                tool,
+                operation: "status",
+              });
+            const [manager, org] = await Promise.all([
+              check("googlecalendar"),
+              check("github"),
+            ]);
+            if (!manager && !org) return deny();
+            return reply({
+              enabled: Object.keys(profiles).filter(
+                (tool) =>
+                  active &&
+                  configured(env, tool) &&
+                  (profiles[tool].scope === "org" ? org : manager),
+              ),
+            });
+          }
           if (!Object.hasOwn(profiles, provider)) return deny(400);
           const control = (operation, details = {}) =>
             rpc("tool_connection", {

@@ -1,7 +1,7 @@
 import { uuid } from "../_shared/pilot.js";
 import { day } from "../_shared/playbookSuggestions.js";
 import { fileId } from "../composio/providers.js";
-import { loading, changed } from "./views.js";
+import { loading, changed, flowView } from "./views.js";
 import { coaching } from "./coaching.js";
 import {
   button,
@@ -252,7 +252,7 @@ async function navigate(s, p, id, receipt, publish) {
   const a = p.actions[0];
   if (id === "source") return;
   let v = p.view?.type === "modal" ? p.view : null;
-  if (id === "toggle" && p.view?.type === "home") {
+  if (id === "toggle" && ["home", "modal"].includes(p.view?.type)) {
     const m = metadata(s, a.value);
     const result = await s.performance(
       "toggle",
@@ -261,6 +261,18 @@ async function navigate(s, p, id, receipt, publish) {
       { kind: m.kind, enabled: m.enabled },
       receipt,
     );
+    if (v)
+      return replace(
+        s,
+        v.id,
+        result
+          ? await flowView(s)
+          : notice(
+              "Review preferences",
+              "Set your time zone under Notifications or reopen /chief flows.",
+            ),
+        v.hash,
+      );
     if (!result)
       await s.call("views.open", {
         trigger_id: p.trigger_id,
