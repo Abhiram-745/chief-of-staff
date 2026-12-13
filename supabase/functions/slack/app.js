@@ -1,3 +1,6 @@
+import { configured } from "../composio/providers.js";
+import { digest } from "./oauth.js";
+import { projectServices } from "../_shared/project.js";
 import { agentQueue } from "./agent.js";
 import { todoistIntegration } from "./todoist.js";
 import { composio } from "./composio.js";
@@ -15,7 +18,7 @@ const unavailable = (status = 503) => result({ error: "Unavailable" }, status);
 
 // Keep every external destination fixed. Never derive the project, actor,
 // credentials, OAuth redirect or Slack method from a submitted dashboard URL.
-export function createApp(env, waitUntil, request = fetch, offlineSource) {
+export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
   const bot = composio(env, request, "slackbot");
   const url = env("SUPABASE_URL");
   const origin = env("APP_ORIGIN");
@@ -28,66 +31,7 @@ export function createApp(env, waitUntil, request = fetch, offlineSource) {
     app: env("SLACK_APP_ID"),
     key: env("SLACK_TOKEN_ENCRYPTION_KEY"),
   };
-  const service = env("SUPABASE_SERVICE_ROLE_KEY");
-  const anonymous = env("SUPABASE_ANON_KEY");
-  const post = (path, headers, body, timeout = 1800) =>
-    request(PROJECT + path, {
-      method: "POST",
-      redirect: "error",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(timeout),
-    });
-  async function rpc(name, args) {
-    const response = await post(
-      "/rest/v1/rpc/" + name,
-      { apikey: service, Authorization: "Bearer " + service },
-      args,
-    );
-    if (!response.ok) throw Error("Database unavailable");
-    return response.status === 204 ? null : response.json();
-  }
-  // A project's current sb_secret key and the Edge runtime's legacy service
-  // JWT need not be identical. Let the same project's service-only RPC
-  // authorize the supplied credential. Never add our own privilege here.
-  async function operator(headers) {
-    if (headers.has("origin")) return false;
-    const bearer = headers
-      .get("authorization")
-      ?.match(/^Bearer ([\w.-]{24,4096})$/)?.[1];
-    const apikey = headers.get("apikey") || (bearer && anonymous);
-    if (!apikey || !/^[\w.-]{24,4096}$/.test(apikey)) return false;
-    try {
-      const check = await post(
-        "/rest/v1/rpc/pilot_health",
-        { apikey, ...(bearer && { Authorization: "Bearer " + bearer }) },
-        {},
-      );
-      if (!check.ok) {
-        await check.body?.cancel();
-        return false;
-      }
-      const data = await check.json();
-      return (
-        Number.isInteger(data?.approved) && typeof data?.cron === "boolean"
-      );
-    } catch {
-      return false;
-    }
-  }
-  async function user(Authorization) {
-    const headers = { Authorization, apikey: anonymous };
-    const response = await request(PROJECT + "/auth/v1/user", {
-      headers,
-      redirect: "error",
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!response.ok) return null;
-    const record = await response.json();
-    if (!record.email_confirmed_at || !uuid.test(record.id)) return null;
-    const session = await post("/rest/v1/rpc/session_ready", headers, {}, 4000);
-    return session.ok && (await session.json()) === true ? record.id : null;
-  }
+  const { user, rpc, operator, service } = projectServices(env, request);
   const retire = ({ team, sealed }) =>
     rpc("retire_install", {
       workspace: team,
@@ -160,6 +104,34 @@ export function createApp(env, waitUntil, request = fetch, offlineSource) {
     };
     return {
       origin: config.origin,
+      async calendarLink() {
+        if (
+          !linked ||
+          !configured(env, "googlecalendar") ||
+          (await rpc("tool_connection", {
+            target: install.company,
+            who: install.manager,
+            tool: "googlecalendar",
+            operation: "status",
+          })) !== "disconnected"
+        )
+          return null;
+        return (
+          config.origin +
+          "/#" +
+          new URLSearchParams({
+            calendar: await digest(install.company + ":" + install.manager),
+          })
+        );
+      },
+      calendar: (batch, selection = null) =>
+        rpc("calendar_review", {
+          target: install.company,
+          who: install.manager,
+          link,
+          batch,
+          selection,
+        }),
       async ready() {
         const ref = await (access ??= checked());
         const identity = await bot.proxy(ref, "auth.test", {});
@@ -359,7 +331,7 @@ export function createApp(env, waitUntil, request = fetch, offlineSource) {
     await rpc("pilot_home_ticket", { nonce, acknowledge: true });
     return new Response(null, { status: 204 });
   }
-  return async (req) => {
+  const handle = async (req) => {
     try {
       if (url !== PROJECT || !service) return unavailable();
       const path = new URL(req.url).pathname.replace(/^\/functions\/v1\//, "/");
@@ -436,4 +408,22 @@ export function createApp(env, waitUntil, request = fetch, offlineSource) {
       return unavailable();
     }
   };
+
+  return {
+    handle,
+    session,
+    drain: agents.tick,
+    enabled: Boolean(
+      config.enabled &&
+      config.secret &&
+      config.key &&
+      config.app === APP &&
+      config.origin &&
+      config.clientId &&
+      url === PROJECT,
+    ),
+  };
+}
+export function createApp(env, waitUntil, request = fetch, offlineSource) {
+  return slackRuntime(env, waitUntil, request, offlineSource).handle;
 }

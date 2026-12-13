@@ -1,5 +1,9 @@
-import { PROJECT, uuid } from "../_shared/pilot.js";
-import { dashboardRequest, seal, unseal } from "./oauth.js";
+import { PROJECT, uuid } from "../supabase/functions/_shared/pilot.js";
+import {
+  dashboardRequest,
+  seal,
+  unseal,
+} from "../supabase/functions/slack/oauth.js";
 
 // One selected project. No workspace search, comments, history, descriptions,
 // email addresses or connected documents. Relations return only set membership.

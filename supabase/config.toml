@@ -6,3 +6,8 @@ verify_jwt = false
 
 [functions.instabox]
 verify_jwt = true
+
+# The signed V3 webhook and OAuth return are public. /connect requires a
+# verified dashboard origin, current Auth session and server-derived role.
+[functions.composio]
+verify_jwt = false

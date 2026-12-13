@@ -306,10 +306,26 @@ export function agentQueue(config, rpc, waitUntil, route) {
         }))
       )
         return;
+      const url = await s.calendarLink();
       return post([
         section(
           "Welcome. Choose a prompt above or use /chief for private coaching. Only a “save:” message is copied to Connections. Nothing is sent to your team.",
         ),
+        ...(url
+          ? [
+              {
+                type: "actions",
+                elements: [
+                  {
+                    type: "button",
+                    action_id: "dashboard",
+                    text: text("Connect Google Calendar"),
+                    url,
+                  },
+                ],
+              },
+            ]
+          : []),
       ]);
     }
     const home = await s.read("home");

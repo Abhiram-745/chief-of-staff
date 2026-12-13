@@ -1,3 +1,4 @@
+import { startTool, calendarHint } from "./coach/tools.js";
 import {
   SetupSteps,
   WorkTool,
@@ -18,15 +19,23 @@ import {
 const installEnabled = externalProjects;
 
 // Strip OAuth data before initializing Supabase Auth or rendering the page.
-let connectionReturn;
-if (/^#(slack|linear|todoist)_state=/.test(location.hash)) {
+let connectionReturn, calendarRequest;
+if (location.hash.startsWith("#calendar=")) {
+  const hint = new URLSearchParams(location.hash.slice(1)).get("calendar");
+  history.replaceState(null, "", location.pathname);
+  if (installEnabled && !sampleRoute && hint?.length === 44)
+    calendarRequest = hint;
+}
+if (/^#(slack|linear|todoist|tool)_state=/.test(location.hash)) {
   const params = new URLSearchParams(location.hash.slice(1));
   history.replaceState(null, "", location.pathname);
-  const provider = params.has("linear_state")
-    ? "linear"
-    : params.has("todoist_state")
-      ? "todoist"
-      : "slack";
+  const provider = params.has("tool_state")
+    ? "tool"
+    : params.has("linear_state")
+      ? "linear"
+      : params.has("todoist_state")
+        ? "todoist"
+        : "slack";
   const enabled =
     provider !== "linear" &&
     installEnabled &&
@@ -244,6 +253,22 @@ function Workspaces({ user, Dashboard }) {
       setError(true);
       return;
     }
+    if (calendarRequest) {
+      const hint = calendarRequest;
+      calendarRequest = null;
+      try {
+        for (const row of data) {
+          if ((await calendarHint(row.company_id, user)) !== hint) continue;
+          await startTool(client, row.company_id, user, "googlecalendar");
+          return;
+        }
+        setOutcome("Use the company account paired with this Slack identity.");
+      } catch {
+        setOutcome(
+          "Calendar access is unavailable. Check Connections and retry.",
+        );
+      }
+    }
     setSpaces(data);
     if (preferred) select(preferred);
     else if (data.length === 1 && preferred !== null)
@@ -256,6 +281,7 @@ function Workspaces({ user, Dashboard }) {
       const { provider, ...result } = connectionReturn;
       connectionReturn = null;
       const todoist = provider === "todoist";
+      const tool = provider === "tool";
       let target;
       try {
         const pending = JSON.parse(
@@ -279,25 +305,36 @@ function Workspaces({ user, Dashboard }) {
           state: pending.state,
           code: result.code,
         };
-        const { data, error } = todoist
-          ? await client.functions.invoke("slack/todoist", {
-              body,
-              timeout: 18000,
+        const { data, error } = tool
+          ? await client.functions.invoke("composio/connect", {
+              body: { ...body, provider: pending.provider },
+              timeout: 20000,
             })
-          : await manageSlack(body);
+          : todoist
+            ? await client.functions.invoke("slack/todoist", {
+                body,
+                timeout: 18000,
+              })
+            : await manageSlack(body);
         if (error) throw error;
         setOutcome(
           data.connected
-            ? todoist
-              ? "Todoist connected. Choose a private project below."
-              : "Workspace connected. Link your personal Slack account below."
+            ? tool
+              ? pending.provider === "googlecalendar"
+                ? "Calendar connected. Check Slack to confirm your recurring 1:1s."
+                : "Tool connected. Review access below."
+              : todoist
+                ? "Todoist connected. Choose a private project below."
+                : "Workspace connected. Link your personal Slack account below."
             : "Connection cancelled.",
         );
       } catch {
         setOutcome(
-          todoist
-            ? "Couldn’t verify Todoist access. Cancel any pending connection and try again in one tab."
-            : "Slack installation failed. Check the workspace and start again.",
+          tool
+            ? "Couldn’t confirm access. Check the account and retry from Connections."
+            : todoist
+              ? "Couldn’t verify Todoist access. Cancel any pending connection and try again in one tab."
+              : "Slack installation failed. Check the workspace and start again.",
         );
       }
       await load(target);

@@ -396,6 +396,7 @@ export async function pilotFixture(database, provider = {}) {
     outsider,
     config,
     app,
+    request: respond,
     signed,
     dashboard,
     beginInstall,

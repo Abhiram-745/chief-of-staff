@@ -1,3 +1,4 @@
+import { profiles, configured, approvedRead } from "../composio/providers.js";
 // Server only. No agent-controlled URLs, tool discovery, task writes, account
 // selection by the browser or credential export. Composio handles OAuth.
 import { connectLink, taskId } from "../_shared/taskLinks.js";
@@ -44,7 +45,7 @@ const allowedMethods = new Set([
 const failure = (reason = "stale", delay = 0) =>
   Object.assign(Error("Provider unavailable"), { reason, delay });
 
-function clean(value, max) {
+export function clean(value, max) {
   if (typeof value !== "string" || !value.trim()) throw failure();
   const plain = value
     .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/gu, " ")
@@ -188,6 +189,8 @@ function readConfig(c, toolkit, clientId) {
       !exactScopes(creds.user_scopes, [])
     )
       return null;
+  } else if (Object.hasOwn(profiles, toolkit)) {
+    if (!exactScopes(creds?.scopes, profiles[toolkit].scopes)) return null;
   } else if (
     c.is_composio_managed !== true ||
     !exactScopes(creds?.scopes, ["data:read"])
@@ -222,18 +225,15 @@ async function boundedJson(response) {
 }
 
 export function composio(env, request, toolkit = "todoist") {
-  if (!["todoist", "slackbot"].includes(toolkit))
+  const work = Object.hasOwn(profiles, toolkit);
+  if (!work && !["todoist", "slackbot"].includes(toolkit))
     throw failure("configuration");
   const bot = toolkit === "slackbot";
-  const scopes = bot ? SCOPES : ["data:read"];
+  const scopes = work ? profiles[toolkit].scopes : bot ? SCOPES : ["data:read"];
   const clientId = env("SLACK_CLIENT_ID");
   const eligible = (c) => readConfig(c, toolkit, clientId);
   const key = env("COMPOSIO_API_KEY");
-  const pinned = env(
-    bot
-      ? "COMPOSIO_SLACKBOT_AUTH_CONFIG_ID"
-      : "COMPOSIO_TODOIST_AUTH_CONFIG_ID",
-  );
+  const pinned = env("COMPOSIO_" + toolkit.toUpperCase() + "_AUTH_CONFIG_ID");
   async function call(
     path,
     body,
@@ -305,6 +305,7 @@ export function composio(env, request, toolkit = "todoist") {
     }
   }
   async function config() {
+    if (work && !configured(env, toolkit)) return null;
     if (pinned) {
       if (!configId(pinned)) return null;
       const item = await call("auth_configs/" + pinned);
@@ -344,7 +345,12 @@ export function composio(env, request, toolkit = "todoist") {
       ref?.toolkit !== toolkit ||
       !accountId(ref?.account) ||
       !configId(ref.config) ||
-      !/^chief_[a-f0-9]{64}$/.test(ref.user)
+      !(work
+        ? (profiles[toolkit].scope === "org"
+            ? /^org:[a-f0-9-]{36}$/
+            : /^mgr:[a-f0-9-]{36}:[a-f0-9-]{36}$/
+          ).test(ref.user)
+        : /^chief_[a-f0-9]{64}$/.test(ref.user))
     )
       throw failure("permission");
     const query = new URLSearchParams({
@@ -402,6 +408,7 @@ export function composio(env, request, toolkit = "todoist") {
       detail.auth_config.is_disabled !== false ||
       !exactScopes(detail.requested_scopes, scopes) ||
       !noUserScopes(detail.requested_user_scopes) ||
+      (work && (!configured(env, toolkit) || !pinned)) ||
       (pinned && pinned !== ref.config)
     )
       throw failure("permission");
@@ -536,5 +543,6 @@ export function composio(env, request, toolkit = "todoist") {
     verify,
     revoke,
   };
+  if (work) return { ...shared, ...approvedRead(toolkit, call) };
   return bot ? { ...shared, proxy } : { ...shared, observe };
 }

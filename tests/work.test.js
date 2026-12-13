@@ -1,10 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { workFixture, issue, projectUrl } from "./work-fixture.js";
-import {
-  projectSelector,
-  projectFacts,
-} from "../supabase/functions/slack/linear.js";
+import { projectSelector, projectFacts } from "./legacy-linear.js";
 import { user, TEAM } from "./pilot-fixture.js";
 
 const setup = async (t) => {

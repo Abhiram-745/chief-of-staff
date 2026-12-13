@@ -1,3 +1,4 @@
+import { calendarAction, reviewCalendar } from "./calendar.js";
 import { isWork, workWrite, workInteraction } from "./card.js";
 import { interact, isWrite, publishHome } from "./interactions.js";
 import { teamId } from "../_shared/pilot.js";
@@ -253,6 +254,7 @@ export function slackHandler(config, backend) {
       );
       if (!s) return denied();
       if (s.duplicate) return ack();
+      if (calendarAction(payload)) return await reviewCalendar(s, payload);
       if (isWork(payload)) return await workInteraction(s, payload, receipt);
       return await interact(s, payload, receipt);
     } catch {

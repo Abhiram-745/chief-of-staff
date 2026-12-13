@@ -1,4 +1,4 @@
-import { linearIntegration } from "../supabase/functions/slack/linear.js";
+import { linearIntegration } from "./legacy-linear.js";
 import { randomBytes } from "node:crypto";
 import assert from "node:assert/strict";
 import { pilotFixture, user, TEAM, edge } from "./pilot-fixture.js";
