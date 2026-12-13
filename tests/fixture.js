@@ -1,9 +1,10 @@
+import { vector } from "@electric-sql/pglite/vector";
 import { PGlite } from "@electric-sql/pglite";
-import {createHash} from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 // Synthetic Auth catalog for the real migration chain. No network connections.
 export async function fixtureDatabase() {
-  return migrateFixture(new PGlite());
+  return migrateFixture(new PGlite({ extensions: { vector } }));
 }
 
 export async function migrateFixture(db) {
@@ -18,8 +19,12 @@ export async function migrateFixture(db) {
  insert into auth.users select gen_random_uuid(),i||'@example.org',now() from generate_series(1,3) i; insert into auth.sessions select id,id,null from auth.users;`);
   if (process.env.CHIEF_PGMQ_SQL) {
     // Optional local conformance run using upstream pgmq v1.5.1, never a live project.
-    const sql=readFileSync(process.env.CHIEF_PGMQ_SQL,"utf8");
-    if(createHash("sha256").update(sql).digest("hex")!=="65b9302faa660539584769a572b57f2df76ccf1b3a2153c37cefc57b8db633e9")throw Error("Unexpected pgmq bundle");
+    const sql = readFileSync(process.env.CHIEF_PGMQ_SQL, "utf8");
+    if (
+      createHash("sha256").update(sql).digest("hex") !==
+      "65b9302faa660539584769a572b57f2df76ccf1b3a2153c37cefc57b8db633e9"
+    )
+      throw Error("Unexpected pgmq bundle");
     await db.exec(sql);
   }
   if (
@@ -27,6 +32,7 @@ export async function migrateFixture(db) {
       .rows[0].present
   )
     await db.exec(readFileSync("tests/queue-fixture.sql", "utf8"));
+  await db.exec("create extension if not exists vector");
   for (const file of readdirSync("supabase/migrations").sort())
     await db.exec(readFileSync("supabase/migrations/" + file, "utf8"));
   return db;
