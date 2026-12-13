@@ -23,7 +23,30 @@ test("release rejects a missing, private or wrong-project configuration", () => 
     VITE_SLACK_APP_ID: "A0CRZ0Z6BC6",
   };
   assert.equal(build(london, "sb_publishable_fixture", preview), 0);
+  assert.equal(
+    build(london, "sb_publishable_fixture", {
+      ...preview,
+      VERCEL_PROJECT_ID: "prj_5KDrjmGiFdcB3RXsvjU6Ew7mfldy",
+      VERCEL_ORG_ID: "team_unbeVj1zXB579yOyfraepzjz",
+      VITE_VERCEL_GIT_COMMIT_SHA: "fictional",
+      VITE_SERVER_COACH_ENABLED: "false",
+    }),
+    0,
+  );
+  assert.notEqual(build(london, "sb_publishable_fixture", { VERCEL: "1" }), 0);
+  assert.notEqual(
+    build(london, "sb_publishable_fixture", {
+      VITE_SERVER_COACH_ENABLED: "true",
+    }),
+    0,
+  );
+  assert.notEqual(build(london, "sb_publishable_fixture\nwrong", preview), 0);
   for (const wrong of [
+    { VERCEL_TARGET_ENV: "production" },
+    { VITE_SERVER_COACH_ENABLED: "yes" },
+    { VITE_SLACK_REVIEWED_SEND_ENABLED: "true" },
+    { VITE_UNREVIEWED_CLIENT_CONFIG: "bad" },
+    { VITE_VERCEL_TOKEN: "bad" },
     { VERCEL_ENV: "production" },
     { VERCEL_ENV: "production", VITE_SLACK_OAUTH_ENABLED: "false" },
     { VERCEL_ORG_ID: "unrelated" },

@@ -601,3 +601,191 @@ dialog :is(button, a, summary):focus-visible {
     margin-left: 24px;
   }
 }
+
+/* An isolated practice route with the same evidence, review and agenda UI. */
+.sampleBar,
+.sampleResult {
+  max-width: 888px;
+  margin: 0 auto;
+}
+.sampleBar {
+  margin-top: clamp(14px, 3vw, 32px);
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: #f4f7ff;
+  border: 1px solid #dce5fc;
+}
+.sampleTitle,
+.sampleActions,
+.sampleTitle a,
+.sampleLink a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sampleTitle > svg {
+  color: var(--blue);
+}
+.sampleTitle b,
+.sampleLink b {
+  font-weight: 600;
+}
+.sampleTitle a,
+.sampleLink a {
+  color: #2148c4;
+  font-size: 14px;
+  font-weight: 550;
+  text-decoration: none;
+  width: fit-content;
+  min-height: 36px;
+  border-radius: 7px;
+}
+.sampleTitle a {
+  margin-left: auto;
+}
+.sampleTitle a:hover,
+.sampleLink a:hover {
+  text-decoration: underline;
+}
+.sampleTitle a:focus-visible,
+.sampleActions select:focus-visible,
+.sampleEvidence summary:focus-visible {
+  outline: 2px solid #2a4ee1;
+  outline-offset: 3px;
+}
+.sampleTitle a svg {
+  width: 15px;
+}
+.sampleBar p,
+.sampleLink p {
+  font-size: 14px;
+  line-height: 1.5;
+  color: #4c5771;
+  margin: 4px 0 10px;
+}
+.sampleLink {
+  padding: 17px 0 0;
+  border-top: 1px solid var(--line);
+  margin-top: 18px;
+}
+.sampleLink p {
+  margin-bottom: 0;
+}
+.sampleLink a {
+  padding-inline: 3px;
+}
+.sampleActions select {
+  font-size: 15px;
+  width: min(242px, 100%);
+  min-width: 0;
+  padding: 9px 30px 9px 10px;
+  border: 1px solid #c8d4ef;
+  border-radius: 10px;
+  margin: 0;
+  color: #1d2f57;
+  background-color: white;
+}
+.sampleActions button {
+  font-size: 14px;
+  color: #455379;
+  white-space: nowrap;
+}
+.sampleActions svg {
+  width: 15px;
+}
+.sampleResult:not(:empty) {
+  margin: 12px auto 0;
+  font-size: 14px;
+  color: #126346;
+}
+.standaloneSample .managerDay {
+  padding-top: 24px;
+}
+.sampleEvidence,
+.taskEvidence {
+  font-size: 14px;
+  color: #445375;
+}
+.sampleEvidence summary {
+  cursor: pointer;
+  color: #2149c4;
+  width: fit-content;
+  padding-block: 6px;
+}
+.taskEvidence dl {
+  margin: 15px 0 0;
+}
+.taskEvidence dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding: 10px 0;
+}
+.taskEvidence dd {
+  margin: 0;
+  color: #1c2944;
+  font-weight: 550;
+}
+.taskEvidence h3 {
+  color: #1b2438;
+}
+.fictionalTag {
+  color: #3a507e;
+  font-size: 13px;
+  margin: 9px 0 0;
+}
+.attentionCard,
+.agendaRow,
+.dayState {
+  overflow-wrap: anywhere;
+}
+.dayState > span {
+  flex: 1;
+}
+.managerDay h1:focus {
+  outline: none;
+}
+.managerDay button.sourceLink {
+  padding: 5px 2px;
+  min-height: 36px;
+}
+.managerDay button.sourceLink svg {
+  flex-shrink: 0;
+}
+@media (max-width: 620px) {
+  .dayState > span {
+    flex: 1 0 calc(100% - 44px);
+  }
+  .sampleTitle {
+    font-size: 14px;
+    gap: 6px;
+  }
+  .sampleTitle a {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .sampleBar {
+    padding: 12px 14px;
+  }
+  .sampleBar p {
+    font-size: 13px;
+  }
+  .sampleActions select {
+    font-size: 16px;
+    padding-right: 6px;
+    min-height: 44px;
+  }
+  .sampleActions button,
+  .sampleTitle a,
+  .sampleLink a,
+  .managerDay button.sourceLink {
+    min-height: 44px;
+  }
+  .sampleTitle > svg {
+    width: 17px;
+  }
+  .standaloneSample .managerDay {
+    padding-top: 14px;
+  }
+}

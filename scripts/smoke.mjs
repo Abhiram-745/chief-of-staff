@@ -5,8 +5,9 @@ import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { slackHandler } from "../supabase/functions/slack/handler.js";
-import { api, origin, serve } from "./browser-fixture.mjs";
+import { api, origin, browserFixture } from "./browser-fixture.mjs";
 import { closedBrowserSmoke } from "./inbox-smoke.mjs";
+const serve = await browserFixture();
 
 const inbox = [],
   seen = new Set();
@@ -171,8 +172,6 @@ try {
               installed,
               paired: installed,
             });
-          case "/functions/v1/slack/linear":
-            return reply({ enabled: false });
           case "/rest/v1/rpc/coach_inbox":
             return reply([]);
           case "/rest/v1/rpc/pilot_access":
@@ -315,8 +314,29 @@ try {
       "Waiting on design",
     );
     await click("Save & prepare brief");
+    await page.getByText(/Scripted playbook/).waitFor();
+    assert.equal(await page.getByText(/GPT-5/).count(), 0);
+    await click("Prepare my 1:1");
+    await page
+      .getByText("Scripted playbook · On this device", { exact: true })
+      .waitFor();
+    await click("Use this opening");
+    await click("Rehearse feedback");
+    await page.getByText("Possible reply for practice").waitFor();
+    await click("Use this opening");
     await page.locator("[name=brief]").fill("Opening draft");
     await click("Record outcome");
+    await page
+      .locator("[name=notes]")
+      .fill("I will send the checklist by tomorrow.");
+    await click("Draft follow-up");
+    await click("Use in editor");
+    assert.equal(
+      await page.locator("[name=text]").inputValue(),
+      "send the checklist",
+    );
+    assert.equal(await page.locator("[name=owner]").inputValue(), "Me");
+    assert.ok(await page.locator("[name=date]").inputValue());
     await page.locator("[name=notes]").fill("Manager only");
     await page.getByLabel("Save these notes in my private recap").check();
     await page.locator("[name=text]").fill("Ask for review");

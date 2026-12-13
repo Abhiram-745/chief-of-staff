@@ -149,25 +149,37 @@ export function Assistant({
           <small>{playbook[technique].method}</small>
         </>
       )}
-      <p>
-        {draft
-          ? "Only the notes above and today’s date go to the coach."
-          : "Uses the recorded goal, latest update and up to three prior commitments."}{" "}
-        Use fictional examples only.
-      </p>
-      <label className="shareField">
-        <input
-          type="checkbox"
-          checked={deeper}
-          onChange={(e) => depth(e.target.checked)}
-        />
-        Deeper coaching with GPT-5.4
-      </label>
-      <small>
-        {deeper
-          ? "Applies to the next request."
-          : "Standard requests use GPT-5.4 mini."}
-      </small>
+      {inbox.serverCoach ? (
+        <>
+          {" "}
+          <p>
+            {draft
+              ? "Only the notes above and today’s date go to the coach."
+              : "Uses the recorded goal, latest update and up to three prior commitments."}{" "}
+            Use fictional examples only.
+          </p>
+          <label className="shareField">
+            <input
+              type="checkbox"
+              checked={deeper}
+              onChange={(e) => depth(e.target.checked)}
+            />
+            Deeper coaching with GPT-5.4
+          </label>
+          <small>
+            {deeper
+              ? "Applies to the next request."
+              : "Standard requests use GPT-5.4 mini when available. Scripted suggestions are labelled."}
+          </small>
+        </>
+      ) : (
+        <p>
+          Scripted playbook · No AI request.{" "}
+          {draft
+            ? "Try a single agreement such as “I will send the checklist by tomorrow.”"
+            : "Review the suggestion before using it."}
+        </p>
+      )}
       <div className="controls">
         {draft
           ? ask("draft", "Draft follow-up")
@@ -193,6 +205,7 @@ export function Assistant({
           <button
             type="button"
             className="outline"
+            disabled={draft && !result.suggestion.action}
             onClick={(e) => apply(e.currentTarget.form)}
           >
             {draft

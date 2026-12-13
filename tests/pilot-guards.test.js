@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { pilotFixture, edge, TEAM } from "./pilot-fixture.js";
@@ -94,4 +95,32 @@ test("rolling budget spans managers, fails shut without a cap, and cannot be sup
     slack: true,
     linear: false,
   });
+});
+
+test("operator preflight fails shut, cannot provision transport and never starts any job", async (t) => {
+  const f = await pilotFixture();
+  t.after(() => f.db.close());
+  const { owner, manager, db, as, one, rpc } = f;
+  const preflight = readFileSync(
+    "supabase/schedules/transport_preflight.sql",
+    "utf8",
+  );
+  const schedule = readFileSync("supabase/schedules/private_coach.sql", "utf8");
+  assert.doesNotMatch(
+    preflight,
+    /create extension|net\.http_get|perform net|cron\.schedule/i,
+  );
+  assert.doesNotMatch(
+    schedule,
+    /chief-project-check|work_tick|cron\.unschedule/i,
+  );
+  await db.exec(preflight);
+  assert.equal(await one(null, "chief_private.net_locked()"), false);
+  await assert.rejects(as(owner, "select chief_private.net_locked()"));
+  await assert.rejects(as("service", "select chief_private.net_locked()"));
+  await assert.rejects(rpc(manager, "pilot_health"));
+  await f.install();
+  await assert.rejects(db.exec(schedule), /Check approved installations/);
+  assert.equal((await rpc("service", "pilot_health")).net, false);
+  assert.deepEqual((await rpc("service", "pilot_health")).schedules, {});
 });

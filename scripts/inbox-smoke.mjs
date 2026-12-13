@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { api, origin, serve } from "./browser-fixture.mjs";
+import { api, origin, browserFixture } from "./browser-fixture.mjs";
 import {
   fixtureInbox,
   briefAt,
   reminderAt,
   prep,
 } from "../tests/inbox-fixture.js";
+const serve = await browserFixture();
 
 // Test through Supabase JS and the built UI. Only the HTTP transport and
 // Auth tokens are simulated. Every inbox operation runs the migrated SQL.

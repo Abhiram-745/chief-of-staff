@@ -1,6 +1,14 @@
 # Chief of Staff security checks
 
-Review date **2026-12-12**. Baseline evidence covers `d089415` and the defensive workflow. The new session, dashboard validation and member access migrations were tested locally with synthetic identities. This checklist uses selected [OWASP ASVS 5.0.0 requirements](https://github.com/OWASP/ASVS/releases/download/latest/OWASP_Application_Security_Verification_Standard_5.0.0_en.csv). A checked item records the specific tested behavior only. Unlisted requirements remain unassessed.
+Latest review **2026-12-13**. Baseline evidence covers `d089415` and the defensive workflow. The new session, dashboard validation and member access migrations were tested locally with synthetic identities. This checklist uses selected [OWASP ASVS 5.0.0 requirements](https://github.com/OWASP/ASVS/releases/download/latest/OWASP_Application_Security_Verification_Standard_5.0.0_en.csv). A checked item records the specific tested behavior only. Unlisted requirements remain unassessed.
+
+## Scoped evidence from 2026-12-13
+
+- [x] **V7, V8 — session and tenant boundaries.** A locally served release build used a real London Auth session for one isolated fictional owner. The browser read its empty Today, owner activity, pending connection and notification preferences on desktop and mobile. Reload, sign-out and rejection of the ended session passed. This used a test session supplied through the Auth API. It does not cover password entry, email or MFA recovery on the new host.
+- [x] **V8, V10 — delivery authorization.** In local PostgreSQL two overlapping workers delivered one manager notification, retry delivered zero and a concurrent suspension prevented delivery. Tests cover a different tenant, the wrong manager, stale sources, revoked access, quiet hours, pausing, completion, cancellation and expired claims. Intercepted Slack installation, signed pairing and actions use fictional identities. Repeated dispatch produced one simulated private card. Uncertain delivery requires review. Staff sending is off.
+- [x] **V3, V14 — browser isolation.** The release sample at `/sample` was exercised with external traffic denied at 320, 360, 768 and 1280 pixels. Local browser checks cover route reload, CSP, no persistence of edits, focus and absence of server credential markers. Quick checks for markers cannot prove the absence of all sensitive content.
+- [x] **V13, V15 — configuration.** London had 20 matching migration names and versions. Edge v13 matched the 12-file source snapshot at `fe6b503`. Activation flags reported disabled. The transport preflight fails without a restricted transport. The in-app timer and optional App Home schedule have distinct names. The latter was exercised only in a private local cluster with HTTP replaced. Keep the [operator gates](PILOT.md) in place.
+- [ ] Verify the exact protected deployment SHA, response headers, access challenge and Auth redirects on Vercel. Incoming Slack and model responses are fixtures. Hosted provider consent, revocation, real worker transport, actual model quality and spend remain unverified. No client or employee data was used.
 
 ## Evidence from 2026-12-12
 
@@ -34,8 +42,11 @@ Use Linux x86-64, Node 24, Git, curl, tar, sha256sum and Chromium. Run from the 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
 npm test
-npm run smoke
 npm run build
+npm run smoke
+npm run smoke:pilot
+npm run smoke:work
+npm run smoke:sample
 bash scripts/security.sh secrets
 bash scripts/security.sh dependencies
 ```

@@ -34,11 +34,14 @@ import "./dashboard.css";
 import "./workspace.css";
 import {
   ManagerToday,
+  TaskEvidence,
+  sampleRoute,
   WorkReview,
   ProjectAlerts,
   useWork,
 } from "./coach/Work.jsx";
 import "./coach/work.css";
+import { Sample } from "./coach/Sample.jsx";
 import { art } from "./Artwork.jsx";
 
 function day(offset = 0) {
@@ -159,9 +162,10 @@ function Modal({ title, close, children, saving }) {
       if (trigger?.getClientRects().length && trigger !== document.body)
         trigger.focus({ preventScroll: true });
       else
-        document
-          .querySelector('main [aria-label="Toggle navigation"]')
-          ?.focus({ preventScroll: true });
+        (
+          document.querySelector("main h1[tabindex]") ||
+          document.querySelector('main [aria-label="Toggle navigation"]')
+        )?.focus({ preventScroll: true });
     };
   }, []);
   return (
@@ -218,7 +222,7 @@ function App({
     space ? space.dashboard : JSON.parse(localStorage.getItem(key)) || initial,
   );
   const [recent, setRecent] = useState(null);
-  const inbox = usePrivateInbox(client, space?.company_id);
+  const inbox = usePrivateInbox(client, space?.company_id, data);
   const work = useWork(client, space, inbox);
   const coach = useDemoCoach(!space);
   const coachEntry = space ? (
@@ -997,6 +1001,7 @@ function App({
               )}
               {page === "Playbook" &&
                 location.pathname === "/tools/coaching" &&
+                inbox.serverCoach &&
                 inbox.pilot &&
                 space.companies.owner_id === space.manager_id && (
                   <CompareCoaching coach={inbox.coach} />
@@ -1018,6 +1023,7 @@ function App({
               invite: "Invite a manager",
               connect: "Connections",
               work: "Review task",
+              evidence: "Sample evidence",
               profile: "Team member",
               brief: meeting?.finished ? "Conversation recap" : "1:1 brief",
               task: task ? "Edit follow-up" : "New follow-up",
@@ -1036,6 +1042,9 @@ function App({
           }
           close={close}
         >
+          {panel.type === "evidence" && panel.facts?.fictional && (
+            <TaskEvidence facts={panel.facts} />
+          )}
           {panel.type === "work" && space && (
             <WorkReview
               work={work}
@@ -1782,4 +1791,6 @@ function opening(p) {
     ][p.id];
   return suggestOpening(p.update, p.goal);
 }
-createRoot(document.getElementById("root")).render(<Account Dashboard={App} />);
+createRoot(document.getElementById("root")).render(
+  sampleRoute ? <Sample Modal={Modal} /> : <Account Dashboard={App} />,
+);

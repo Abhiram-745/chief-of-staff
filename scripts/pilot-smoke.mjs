@@ -12,6 +12,7 @@ import {
 import { APP } from "../supabase/functions/_shared/pilot.js";
 import { postgres } from "./postgres-fixture.mjs";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 
 const native = process.argv[2] ? await postgres(process.argv[2], true) : null;
 const f = await pilotFixture(native).catch(async (e) => {
@@ -79,12 +80,73 @@ async function realClock() {
   assert.equal(pending.status, "pending");
   const count = calls.length;
   console.log("Chromium closed. Local pg_cron is due at", due.toISOString());
-  const event = once(native, "notification", {
-    signal: AbortSignal.timeout(110000),
+  // Match the existing London scheduler first. The in-app notification must
+  // arrive even when there is no App Home job, browser or HTTP transport.
+  assert.deepEqual((await rpc("service", "pilot_health")).schedules, {
+    "private-coach-inbox": true,
   });
-  await native.query(
-    "select cron.schedule('private-coach-inbox','* * * * *','select chief_private.pilot_tick()')",
+  await new Promise((resolve) =>
+    setTimeout(resolve, Math.max(0, due.getTime() - Date.now())),
   );
+  const readDelivered = async () =>
+    (await inbox()).filter((j) => j.source === item.id && j.delivered);
+  let first = await readDelivered();
+  while (!first.length && Date.now() < due.getTime() + 20000) {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    first = await readDelivered();
+  }
+  assert.equal(session.open, 0);
+  assert.equal(first.length, 1);
+  assert.ok(new Date(first[0].delivered) >= due);
+  assert.equal(calls.length, count);
+  assert.equal(await f.one(null, "chief_private.deliver_coach()"), 0);
+  console.log("In-app reminder delivered by private-coach-inbox alone");
+
+  // Only this socket-only cluster can satisfy the fake transport check. The
+  // actual preflight must reject the missing extension before we substitute it.
+  const schedule = readFileSync("supabase/schedules/private_coach.sql", "utf8");
+  await native.exec(
+    readFileSync("supabase/schedules/transport_preflight.sql", "utf8"),
+  );
+  await assert.rejects(native.exec(schedule), /scheduler availability/);
+  await native.exec(`create or replace function chief_private.net_locked() returns boolean
+    language sql set search_path='' as $$ select to_regprocedure('net.http_post(text,jsonb,integer)') is not null
+      and current_setting('listen_addresses')='' $$`);
+  // Exercise a name collision without running or changing somebody else's
+  // schedule. This inert job lives only in the disposable local cluster.
+  const other = await native.query(
+    "select cron.schedule('chief-private-home','0 0 1 1 *','select 1') as id",
+  );
+  await assert.rejects(native.exec(schedule), /Review existing schedule/);
+  assert.equal(
+    (
+      await native.query("select command from cron.job where jobid=$1", [
+        other.rows[0].id,
+      ])
+    ).rows[0].command,
+    "select 1",
+  );
+  await native.query("select cron.unschedule($1::bigint)", [other.rows[0].id]);
+  const event = once(native, "notification", {
+    signal: AbortSignal.timeout(85000),
+  });
+  await native.exec(schedule);
+  await native.exec(schedule);
+  const jobs = (
+    await native.query(
+      "select jobname, command from cron.job where active order by jobname",
+    )
+  ).rows;
+  assert.deepEqual(jobs, [
+    {
+      jobname: "chief-private-home",
+      command: "select chief_private.pilot_tick()",
+    },
+    {
+      jobname: "private-coach-inbox",
+      command: "select chief_private.deliver_coach()",
+    },
+  ]);
   const [notice] = await event;
   assert.equal(session.open, 0);
   assert.equal(notice.channel, "local_home");
@@ -98,12 +160,12 @@ async function realClock() {
   );
   assert.equal(calls.at(-1).user_id, user);
   assert.match(JSON.stringify(view()), /1 unread/);
-  const delivered = (await inbox()).filter(
-    (j) => j.source === item.id && j.delivered,
-  );
-  assert.equal(delivered.length, 1);
-  assert.ok(new Date(delivered[0].delivered) >= due);
-  await native.query("select cron.unschedule('private-coach-inbox')");
+  const delivered = await readDelivered();
+  assert.deepEqual(delivered, first, "App Home must not redeliver a reminder");
+  await native.query("select cron.unschedule('chief-private-home')");
+  assert.deepEqual((await rpc("service", "pilot_health")).schedules, {
+    "private-coach-inbox": true,
+  });
   console.log(
     "Real pg_cron tick delivered once with no browser at",
     delivered[0].delivered,

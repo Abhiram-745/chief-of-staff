@@ -25,6 +25,11 @@ import { QuietInbox } from "../Routines.jsx";
 import { Composer } from "../Today.jsx";
 import { browserZone } from "./Preferences.jsx";
 
+// No external work account or task OAuth for this pilot build. This switch
+// is deliberately not a query parameter, browser preference or Vite setting.
+export const externalProjects = false;
+export const sampleRoute =
+  location.pathname === "/sample" || location.pathname === "/sample/";
 const when = (s) =>
   new Date(s).toLocaleString("en-GB", {
     day: "numeric",
@@ -117,6 +122,7 @@ export function useWork(client, space, inbox) {
     };
   }, [enabled, refresh, data?.status]);
   async function connect(action, params = {}) {
+    if (!externalProjects) throw Error("External projects are disabled");
     const result = await client.functions.invoke("slack/linear", {
       body: { target, action, ...params },
       timeout: 18000,
@@ -159,24 +165,22 @@ export function useWork(client, space, inbox) {
     return r.data === true && !r.error;
   }
   return {
-    data,
-    error,
+    data: enabled ? data : null,
+    error: enabled && error,
     enabled,
     refresh,
     connect,
     review,
+    owner: Boolean(target && space.companies?.owner_id === space.manager_id),
     canStart: import.meta.env.VITE_SLACK_OAUTH_ENABLED === "true",
     loading: enabled && !error && !data,
   };
 }
 
 export function SetupSteps({ active, linked, source }) {
-  const steps = [
-    "Connect Slack",
-    "Pair account",
-    "Connect Linear",
-    "Pick project",
-  ];
+  const steps = externalProjects
+    ? ["Connect Slack", "Pair account", "Connect Linear", "Pick project"]
+    : ["Connect Slack", "Pair account"];
   const current = !active
     ? 0
     : !linked
@@ -203,6 +207,7 @@ export function SetupSteps({ active, linked, source }) {
   );
 }
 export function WorkTool({ work, inbox, close }) {
+  if (!externalProjects) return null;
   const { data, error } = work;
   const [project, setProject] = useState("");
   const [alerts, setAlerts] = useState(false);
@@ -397,6 +402,7 @@ export function WorkTool({ work, inbox, close }) {
 }
 
 export function ProjectAlerts({ work }) {
+  if (!externalProjects) return null;
   const [pending, setPending] = useState(null),
     [error, warn] = useState(false);
   const data = work?.data;
@@ -438,7 +444,45 @@ export function ProjectAlerts({ work }) {
   );
 }
 
-function Source({ facts }) {
+export function TaskEvidence({ facts }) {
+  return (
+    <div className="taskEvidence">
+      <small>Fictional task · {facts.key}</small>
+      <h3>{facts.title}</h3>
+      <p>{facts.evidence}</p>
+      <dl>
+        {[
+          ["Status", facts.state],
+          ["Owner", facts.owner],
+          ["Due", day(facts.due)],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+function Source({ facts, show }) {
+  if (facts.fictional)
+    return show ? (
+      <button
+        className="sourceLink"
+        aria-label={"View sample evidence for " + facts.key}
+        onClick={() => show("evidence", undefined, { facts })}
+      >
+        {facts.key}
+        <ChevronRight />
+      </button>
+    ) : (
+      <details className="sampleEvidence">
+        <summary>Fictional task · {facts.key}</summary>
+        <p>{facts.evidence}</p>
+      </details>
+    );
+  if (!externalProjects) return null;
   const url = sourceLink(facts.url);
   return url ? (
     <a
@@ -501,7 +545,7 @@ export function WorkReview({ work, item, technique, close }) {
       <Source facts={item.facts} />
       <h3>{item.facts.title}</h3>
       <small>
-        Owner · {item.facts.owner}　
+        Owner · {item.facts.owner} ·{" "}
         {item.facts.due ? "Due · " + day(item.facts.due) : "No deadline"}
       </small>
       <p>
@@ -526,8 +570,9 @@ export function WorkReview({ work, item, technique, close }) {
       )}
       {!item.sent && (
         <small>
-          Only you can see this draft. Saving won’t send a message or change
-          Linear.
+          {work.local
+            ? "This practice draft stays on this page. No messages are sent."
+            : "Only you can see this draft. Saving won’t send a message or change the task."}
         </small>
       )}
       {itemStatus(item) && <p role="status">{itemStatus(item)}</p>}
@@ -567,11 +612,11 @@ function ProjectCard({ item, project, show, technique }) {
           {item.kind === "overdue" ? "Overdue" : "Blocked"}
         </span>
         <span>{project}</span>
-        <Source facts={f} />
+        <Source facts={f} show={show} />
       </div>
       <h3>{f.title}</h3>
       <div className="workMeta">
-        <span title="Owner">{f.owner}</span>
+        <span>Owner · {f.owner}</span>
         <span>{f.due ? "Due " + day(f.due) : "No deadline"}</span>
       </div>
       <p>
@@ -637,7 +682,9 @@ export function ManagerToday({
     if (search) field.current?.querySelector("textarea")?.focus();
   }, [search]);
   const { data, error, loading } = work;
-  const all = data?.items || [];
+  const sample = data?.fictional === true;
+  const all = sample || externalProjects ? data?.items || [] : [];
+  const hasProject = Boolean((sample || externalProjects) && data?.project);
   const resolved = (i) => i.resolved || i.kind === "done";
   const snoozed = (i) => i.snoozed && new Date(i.snoozed) > today;
   const risks = all.filter(
@@ -667,9 +714,40 @@ export function ManagerToday({
   const check =
     inbox.preferences?.paused && ["checking", "stale"].includes(state)
       ? null
-      : messages[state];
-  const pendingApproval = data && !data.installed && !work.canStart;
-  const needsSetup = data && !data.project && !check;
+      : sample
+        ? {
+            checking: [
+              "Checking sample tasks",
+              "Waiting for the local test worker.",
+            ],
+            stale: [
+              "Updates delayed",
+              "The last sample check failed. Old tasks are hidden until a successful retry.",
+            ],
+            permission: [
+              "Project unavailable",
+              "Sample access was withdrawn. No task details are shown.",
+            ],
+            stopped: [
+              "Project checks paused",
+              "The local worker reached its retry limit.",
+            ],
+            reconnect: [
+              "Reconnect needed",
+              "The test source was disconnected. No task details are shown.",
+            ],
+          }[state]
+        : externalProjects
+          ? messages[state]
+          : null;
+  const pendingApproval =
+    data && !data.installed && (!work.canStart || !work.owner);
+  const needsSetup =
+    data &&
+    !hasProject &&
+    !check &&
+    !sample &&
+    (!data.paired || externalProjects);
   const connect = () => show("connect");
   const empty = !(
     count +
@@ -679,23 +757,26 @@ export function ManagerToday({
     complete.length +
     done.length
   );
-  const attached = state === "live";
-  const projectUrl = /^https:\/\/linear\.app\/[a-zA-Z0-9_-]+\/project\//.test(
-    data?.projectUrl,
-  )
-    ? data.projectUrl
-    : null;
+  const attached = hasProject && ["live", "sample"].includes(state);
+  const projectUrl =
+    !sample &&
+    externalProjects &&
+    /^https:\/\/linear\.app\/[a-zA-Z0-9_-]+\/project\//.test(data?.projectUrl)
+      ? data.projectUrl
+      : null;
   return (
     <div className="managerDay">
       <div className="dayBar">
-        <button
-          className={"navTrigger" + (collapsed ? " expanded" : "")}
-          aria-label="Toggle navigation"
-          onClick={toggleNav}
-        >
-          <PanelLeft />
-        </button>
-        <h1>Today</h1>
+        {!work.local && (
+          <button
+            className={"navTrigger" + (collapsed ? " expanded" : "")}
+            aria-label="Toggle navigation"
+            onClick={toggleNav}
+          >
+            <PanelLeft />
+          </button>
+        )}
+        <h1 tabIndex={-1}>Today</h1>
         <span>
           {today.toLocaleDateString("en-GB", {
             weekday: "long",
@@ -703,16 +784,21 @@ export function ManagerToday({
             month: "long",
           })}
         </span>
-        <button
-          className="daySearch"
-          aria-label="Search or log an update"
-          aria-expanded={search}
-          onClick={() => setSearch(!search)}
-        >
-          {search ? <X /> : <Search />}
-          <span>Search or log</span>
-        </button>
+        {!work.local && (
+          <button
+            className="daySearch"
+            aria-label="Search or log an update"
+            aria-expanded={search}
+            onClick={() => setSearch(!search)}
+          >
+            {search ? <X /> : <Search />}
+            <span>Search or log</span>
+          </button>
+        )}
       </div>
+      {sample && !work.local && (
+        <p className="fictionalTag">Fictional tasks · Local test only</p>
+      )}
       {search && (
         <div ref={field} className="dayComposer">
           <Composer
@@ -725,13 +811,13 @@ export function ManagerToday({
       <Section title="Needs attention" count={count}>
         {(loading || (!inbox.rows && !inbox.error)) && (
           <p className="dayState" role="status">
-            Checking your project…
+            Checking for updates…
           </p>
         )}
         {(error || inbox.error) && (
           <div className="dayState" role="alert">
             <AlertCircle />
-            Couldn’t check for updates.
+            <span>Couldn’t check for updates.</span>
             <button
               onClick={() => {
                 work.refresh();
@@ -755,11 +841,15 @@ export function ManagerToday({
         {inbox.preferences?.paused && (
           <div className="dayState">
             <BellOff />
-            Notifications and project checks are paused.
+            <span>
+              {hasProject
+                ? "Notifications and project checks are paused."
+                : "Private notifications are paused."}
+            </span>
             <button onClick={() => show("inbox")}>Review pause</button>
           </div>
         )}
-        {needsSetup && (
+        {needsSetup && (empty || data.installed) && (
           <div className="dayState setupNudge">
             {art("connections")}
             <span>
@@ -774,8 +864,10 @@ export function ManagerToday({
               </b>
               <small>
                 {pendingApproval
-                  ? "You can prepare a 1:1 while workspace access is being approved."
-                  : "Get a private card when a commitment is blocked or overdue."}
+                  ? work.owner
+                    ? "Prepare a 1:1 now or check what’s left to connect Slack."
+                    : "Your company owner connects Slack. You can prepare a 1:1 now."
+                  : "Prepare 1:1s in Slack and save only the updates you choose."}
               </small>
             </span>
             <button className="outline" onClick={connect}>
@@ -831,19 +923,19 @@ export function ManagerToday({
           !check &&
           !error &&
           !inbox.error &&
-          !needsSetup &&
-          (!empty || attached) && (
+          !(needsSetup && (empty || data.installed)) &&
+          (!empty || attached || (data?.paired && !externalProjects)) && (
             <div className="dayState">
               <CircleCheck />
               <span>
                 <b>
                   {attached && !all.length
-                    ? "No issues in this project"
+                    ? "No tasks in this project"
                     : "You’re up to date"}
                 </b>
                 <small>
                   {attached
-                    ? "No new issues need your attention. Checked " +
+                    ? "Nothing needs your attention. Checked " +
                       when(data.checked) +
                       "."
                     : "No follow-ups need attention right now."}
@@ -909,7 +1001,7 @@ export function ManagerToday({
                     : "No deadline"}
               </small>
             </span>
-            <Source facts={i.facts} />
+            <Source facts={i.facts} show={show} />
           </div>
         ))}
         {!!later.length && (
@@ -918,7 +1010,7 @@ export function ManagerToday({
         {!future.length && !later.length && !upcoming.length && (
           <div className="dayState">
             <CalendarDays />
-            Nothing scheduled yet.
+            <span>Nothing scheduled yet.</span>
             {!people.length && (
               <button onClick={prep}>Add direct report</button>
             )}
@@ -933,12 +1025,14 @@ export function ManagerToday({
               <b>{i.facts.title}</b>
               <small>
                 {i.resolved
-                  ? "Resolved for you · Linear unchanged"
-                  : "Completed in Linear"}{" "}
+                  ? "Resolved for you"
+                  : sample
+                    ? "Sample task completed"
+                    : "Completed in Linear"}{" "}
                 · {i.facts.owner}
               </small>
             </span>
-            <Source facts={i.facts} />
+            <Source facts={i.facts} show={show} />
           </div>
         ))}
         {complete.map((t) => (
@@ -958,7 +1052,7 @@ export function ManagerToday({
         {!complete.length && !done.length && (
           <div className="dayState">
             <CircleCheck />
-            Completed tasks and resolved cards will appear here.
+            <span>Completed tasks and resolved cards will appear here.</span>
           </div>
         )}
       </Section>

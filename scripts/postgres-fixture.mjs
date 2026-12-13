@@ -51,9 +51,10 @@ export async function postgres(path, cron = false) {
     started = true;
     const db = await connect();
     db.exec = (sql) => db.query(sql);
-    await migrateFixture(db);
-
+    // Install the local test extension before migrating so the real migration
+    // registers the same in-app inbox schedule as the London database.
     if (cron) await db.exec("create extension pg_cron");
+    await migrateFixture(db);
     db.close = close;
     db.connectFixture = connect;
     // A separate transaction and connection for each emulated PostgREST request.

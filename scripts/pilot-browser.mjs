@@ -3,14 +3,16 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { api, serve } from "./browser-fixture.mjs";
+import { api, browserFixture } from "./browser-fixture.mjs";
 import { TEAM, edge, preview } from "../tests/pilot-fixture.js";
 import { SCOPES } from "../supabase/functions/_shared/pilot.js";
-export function pilotBrowser(f) {
+
+export function pilotBrowser(f, integrations = true) {
   const { as, rpc, owner, manager, target, app } = f;
   const errors = [];
   let open = 0;
   async function visit(id, width, at, exercise) {
+    const serve = await browserFixture(integrations, integrations);
     const browser = await chromium.launch({
       executablePath: process.env.CHROME_PATH || "/usr/bin/chromium",
     });
@@ -72,6 +74,8 @@ export function pilotBrowser(f) {
               "<script>location.replace(" + JSON.stringify(to) + ")</script>",
           });
         try {
+          if (!integrations)
+            assert.ok(url.origin === api && !path.startsWith("/functions/"));
           if (
             url.origin === "https://slack.com" &&
             path === "/oauth/v2/authorize"
@@ -89,25 +93,9 @@ export function pilotBrowser(f) {
                 url.searchParams.get("state"),
             );
           }
-          if (
-            url.origin === "https://linear.app" &&
-            path === "/oauth/authorize" &&
-            f.provider
-          ) {
-            assert.equal(id, manager);
-            assert.equal(url.searchParams.get("scope"), "read");
-            assert.equal(
-              url.searchParams.get("redirect_uri"),
-              edge + "/linear/callback",
-            );
-            assert.equal(url.searchParams.get("code_challenge_method"), "S256");
-            f.provider.challenge = url.searchParams.get("code_challenge");
-            return move(
-              edge +
-                "/linear/callback?code=fictional&state=" +
-                url.searchParams.get("state"),
-            );
-          }
+          // No work-provider OAuth, even in the browser harness. A request to
+          // any work provider or its Edge connector is a failed smoke test.
+          assert.ok(!path.startsWith("/functions/v1/slack/linear"));
           assert.equal(url.origin, api);
           if (path === "/auth/v1/token")
             return reply({
@@ -146,7 +134,19 @@ export function pilotBrowser(f) {
               ),
             );
           }
-          if (path === "/rest/v1/slack_links")
+          if (path === "/rest/v1/slack_links" && req.method() === "DELETE") {
+            assert.equal(url.searchParams.get("company_id"), "eq." + target);
+            await as(
+              id,
+              "delete from public.slack_links where company_id=$1",
+              target,
+            );
+            return route.fulfill({
+              status: 204,
+              headers: { "Access-Control-Allow-Origin": preview },
+            });
+          }
+          if (path === "/rest/v1/slack_links" && req.method() === "GET")
             return reply(
               await as(
                 id,
@@ -171,6 +171,15 @@ export function pilotBrowser(f) {
             assert.equal(body.target, target);
             const name = path.split("/").at(-1);
             const value = await rpc(id, name, body);
+            // The local-only SQL adapter owns the source label even when all
+            // task details are suppressed because the source went stale.
+            if (
+              name === "work_today" &&
+              f.localTasks &&
+              id === manager &&
+              value.status !== "disconnected"
+            )
+              value.fictional = true;
             return name === "coach_command"
               ? route.fulfill({
                   status: 204,

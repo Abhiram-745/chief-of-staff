@@ -3,24 +3,26 @@
 import { once } from "node:events";
 import assert from "node:assert/strict";
 import { pilotBrowser } from "./pilot-browser.mjs";
-import { projectUrl, workFixture, issue } from "../tests/work-fixture.js";
-import { user, edge } from "../tests/pilot-fixture.js";
+import { signalFixture } from "../tests/signal-fixture.js";
+import { user, edge, preview } from "../tests/pilot-fixture.js";
 import { postgres } from "./postgres-fixture.mjs";
 
 const native = process.argv[2] ? await postgres(process.argv[2], true) : null;
-const f = await workFixture(native).catch(async (e) => {
+const f = await signalFixture(native).catch(async (e) => {
   await native?.close();
   throw e;
 });
 const browser = pilotBrowser(f);
 const { visit } = browser;
-const { owner, manager, main, provider, as, one, rpc, target } = f;
+const { owner, manager, sample, provider, as, one, rpc, target } = f;
 const update = (page) =>
   page.evaluate(() => window.dispatchEvent(new Event("focus")));
 const today = (delta) =>
   new Date(Date.now() + delta * 86400000).toISOString().slice(0, 10);
 const oneItem = async () =>
-  (await f.today()).items.find((i) => i.facts.key === main.identifier);
+  (await f.today()).items.find(
+    (i) => i.facts.key === sample.items[0].facts.key,
+  );
 async function closedBrowser() {
   assert.equal(browser.open, 0);
   const health = await rpc("service", "pilot_health");
@@ -29,17 +31,6 @@ async function closedBrowser() {
   assert.equal(health.installs, 1);
   await assert.rejects(rpc(owner, "pilot_health"));
   assert.equal(provider.posts.length, 0);
-  const { project } = provider;
-  project.issues.nodes.push(
-    main,
-    issue(45, { title: "Update release notes", dueDate: today(4) }),
-    issue(46, {
-      title: "Confirm the test environment",
-      dueDate: today(-1),
-      state: { name: "Done", type: "completed" },
-    }),
-  );
-  project.blocked.nodes = [{ id: main.id }];
   await f.db.exec(`
     create schema net;
     create table net.local_dispatch (ticket uuid unique not null);
@@ -80,7 +71,7 @@ async function closedBrowser() {
     f.dispatch(job.ticket),
     f.dispatch(job.ticket),
   ]);
-  assert.deepEqual(results.map((r) => r.status).sort(), [204, 403]);
+  assert.deepEqual(results.sort(), [204, 403]);
   await f.flush();
   assert.equal(browser.open, 0);
   assert.equal(provider.posts.length, 1);
@@ -89,17 +80,17 @@ async function closedBrowser() {
   const text = JSON.stringify(provider.posts[0].blocks);
   for (const expected of [
     "QA sign-off",
-    main.dueDate,
+    sample.items[0].facts.due,
     "Maya Chen",
     "Blocked",
-    "View in Linear",
+    "Fictional task",
     "Snooze",
     "Mark resolved",
   ])
     assert.ok(text.includes(expected));
   assert.ok(!text.includes("Private unselected"));
   assert.equal((await oneItem()).delivery, "sent");
-  assert.equal((await f.dispatch(job.ticket)).status, 403);
+  assert.equal(await f.dispatch(job.ticket), 403);
   assert.equal(provider.posts.length, 1);
   console.log(
     "Closed browser · two worker attempts, one private card (intercepted Slack), replay refused",
@@ -115,8 +106,87 @@ try {
     expected: 1,
     payload: dashboard,
   });
-  main.dueDate = today(2);
-  provider.project.issues.nodes = [];
+
+  // The protected release ships paused. Exercise it with a matching old
+  // callback before the separate, enabled Slack fixture gets its own browser.
+  const paused = pilotBrowser(f, false);
+  await paused.visit(
+    owner,
+    360,
+    null,
+    async ({ page, click, button, capture }) => {
+      const waiting = page.getByText("Slack setup is pending");
+      await waiting.waitFor();
+      assert.equal(await button("Get started").count(), 0);
+      const state = crypto.randomUUID();
+      await page.evaluate(
+        ({ state, target, owner }) => {
+          sessionStorage.setItem(
+            "slackInstall",
+            JSON.stringify({
+              target,
+              owner,
+              state,
+              expires: Date.now() + 300000,
+            }),
+          );
+        },
+        { state, target, owner },
+      );
+      await page.goto(
+        preview + "/today#slack_state=" + state + "&slack_code=fixture",
+      );
+      await waiting.waitFor();
+      assert.equal(new URL(page.url()).hash, "");
+      assert.equal(
+        await page.evaluate(() => sessionStorage.getItem("slackInstall")),
+        null,
+      );
+      assert.equal(await page.getByRole("dialog").count(), 0);
+      await click("Check status");
+      await page.getByText(/Installation is paused/).waitFor();
+      for (const name of [
+        "Generate link code",
+        "Add to Slack",
+        "Disconnect workspace",
+      ])
+        assert.equal(await button(name).count(), 0);
+      await page.getByRole("link", { name: "Open sample" }).waitFor();
+      await page.keyboard.press("Escape");
+      const failure = Promise.withResolvers();
+      await page.route(
+        "**/rest/v1/rpc/work_today",
+        async (route) => {
+          await failure.promise;
+          await route.fulfill({
+            status: 403,
+            json: { message: "Fictional read unavailable" },
+            headers: { "Access-Control-Allow-Origin": preview },
+          });
+        },
+        { times: 1 },
+      );
+      try {
+        const request = page.waitForRequest("**/rest/v1/rpc/work_today");
+        await page.reload();
+        await request;
+        await page.getByText("Checking for updates…").waitFor();
+        await capture("loading");
+      } finally {
+        failure.resolve();
+      }
+      await page.getByText("Couldn’t check for updates.").waitFor();
+      assert.equal(await button("Get started").count(), 0);
+      await capture("unavailable");
+      await click("Try again");
+      await waiting.waitFor();
+      assert.equal(await page.getByRole("alert").count(), 0);
+    },
+  );
+  console.log(
+    "Paused preview · stale callback discarded, loading, error and recovery without provider traffic",
+  );
+
   await visit(owner, 1280, null, async ({ page, click, button, capture }) => {
     await button("Get started").waitFor();
     await capture("first-run");
@@ -147,35 +217,46 @@ try {
     await click("Generate link code");
     await f.dm(await page.getByLabel(/DM this command/).inputValue());
     await update(page);
-    await click("Connect Linear");
-    await page.getByText(/Linear connected/).waitFor();
-    assert.equal(new URL(page.url()).hash, "");
+    await button("Unlink my account").waitFor();
+    await page.getByText(/Try a blocker/).waitFor();
+    assert.equal(await page.getByText(/Linear/).count(), 0);
     assert.equal(
-      await page.evaluate(() => sessionStorage.getItem("linearInstall")),
-      null,
+      await page
+        .getByRole("link", { name: "Open sample" })
+        .getAttribute("href"),
+      "/sample",
     );
-    const input = page.getByLabel("Linear project link or ID");
-    await input.fill(projectUrl);
-    const opt = page.getByLabel(/Send me private Slack cards/);
-    assert.equal(await opt.isChecked(), false);
-    await opt.check();
-    await input.focus();
-    await capture("project");
-    await click("Check this project");
-    await button("View Today").waitFor();
-    await click("View Today");
-    await page.getByText("No issues in this project").waitFor();
+    await capture("paired");
+    await page.getByRole("link", { name: "Open sample" }).click();
+    await page
+      .getByRole("button", { name: "Review draft", exact: true })
+      .waitFor();
+    assert.equal(new URL(page.url()).pathname, "/sample");
+    assert.equal(await page.getByText("Copy needs approval").count(), 0);
+    await page.getByRole("link", { name: "Exit sample" }).click();
+    await page.getByRole("button", { name: "Prepare brief" }).waitFor();
+    assert.equal(await page.getByText("QA sign-off").count(), 0);
+    await f.setPreferences();
+    await f.selectSample();
+    assert.equal((await f.today()).alerts, false);
+    assert.equal(await f.control("alerts", { alerts: true }), true);
+    await update(page);
+    await page.getByText("No tasks in this project").waitFor();
     await capture("empty");
   });
-  assert.equal(provider.checks, 1);
+  assert.equal((await f.today()).alerts, true);
   await closedBrowser();
   await visit(manager, 1280, null, async ({ page, button, capture }) => {
     const review = button("Review draft");
     await review.waitFor();
-    assert.equal(
-      await page.getByRole("link", { name: "REL-42" }).getAttribute("href"),
-      "https://linear.app/fictional/issue/REL-42",
-    );
+    await page.getByText("Fictional tasks · Local test only").waitFor();
+    assert.equal(await page.getByText(/Linear/).count(), 0);
+    await button("View sample evidence for REL-42").click();
+    await page
+      .getByRole("dialog")
+      .getByText(/release checklist/)
+      .waitFor();
+    await page.keyboard.press("Escape");
     await capture("attention-desktop");
     await review.focus();
     await page.keyboard.press("Enter");
@@ -255,14 +336,7 @@ try {
       .getByText("QA sign-off")
       .waitFor();
     await capture("resolved");
-    await click("Toggle navigation");
-    await click("Notifications");
-    await page.getByLabel(/Private Slack cards for/).uncheck();
-    await page.waitForFunction(
-      () =>
-        document.querySelector(".workTool input:enabled")?.checked === false,
-    );
-    await click("Close");
+    assert.equal(await f.control("alerts", { alerts: false }), true);
     assert.equal((await f.today()).alerts, false);
   });
   assert.equal(
@@ -277,35 +351,41 @@ try {
       assert.equal(await page.getByText("QA sign-off").count(), 0);
       await capture(name);
       await click("Check status");
-      await page.locator(".workTool").waitFor();
+      await page.getByText("Fictional project · local test").waitFor();
       await capture(name + "-details");
     });
   };
-  await unavailable(503, "delayed", "Updates delayed");
-  await unavailable(403, "permission", "Project unavailable");
+  await unavailable("stale", "delayed", "Updates delayed");
+  await unavailable("permission", "permission", "Project unavailable");
   await as(
     null,
     "update chief_private.work_sources set attempted_at=now()-interval '2 minutes'",
   );
-  provider.failure = 401;
-  await f.connect("retry");
-  await f.flush();
+  provider.failure = "reconnect";
+  assert.equal(await f.control("retry"), true);
+  await f.sync();
   await visit(manager, 360, null, async ({ page, click, button, capture }) => {
+    await page.getByText("Reconnect needed").waitFor();
+    assert.equal(await page.getByText("QA sign-off").count(), 0);
     await click("Check status");
-    await button("Reconnect Linear").waitFor();
+    await button("Unlink my account").waitFor();
     await capture("reconnect");
-    provider.failure = null;
-    await click("Reconnect Linear");
-    await page.getByText(/Linear connected/).waitFor();
     page.once("dialog", (d) => d.accept());
-    await click("Disconnect Linear");
-    await button("Connect Linear").waitFor();
+    await click("Unlink my account");
+    await button("Generate link code").waitFor();
   });
   assert.equal((await f.today()).status, "disconnected");
-  assert.equal(provider.revokes, 2);
+  assert.equal(
+    await one(null, "(select count(*)::int from chief_private.work_items)"),
+    0,
+  );
+  assert.equal(
+    await one(null, "(select count(*)::int from chief_private.work_sources)"),
+    0,
+  );
   assert.deepEqual((await f.today(owner)).items, []);
   console.log(
-    "1280 and 360 · guided install, pairing, Linear consent, empty, blocked, keyboard review, draft sync, snooze and resolve, opt-out, delay, permission, reconnect and disconnect passed",
+    "1280 and 360 · simulated Slack install, pairing, fictional project, empty, blocked, keyboard review, draft sync, snooze and resolve, opt-out, delay, permission, reconnect and disconnect passed",
   );
 } finally {
   await f.db.close();

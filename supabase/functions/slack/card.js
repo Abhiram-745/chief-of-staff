@@ -38,12 +38,18 @@ export function cardBlocks(data, status) {
   const f = item.facts,
     ref = reference(item);
   const { impact, next } = attention(item, technique);
+  // Test-only records never get a link to a real work tool. Live observations
+  // have a strict SQL projection which excludes this field and requires a URL.
+  const sample = f.fictional === true && f.url === null;
   const url = sourceLink(f.url);
-  if (!url) throw Error("Invalid issue URL");
-  const open = { ...button("work_source", "View in Linear", ref), url };
+  if (!sample && !url) throw Error("Invalid issue URL");
+  const open = sample
+    ? []
+    : [{ ...button("work_source", "View in Linear", ref), url }];
   const blocks = [
     context(
-      project +
+      (sample ? "Fictional task  ·  " : "") +
+        project +
         "  ·  " +
         f.key +
         "  ·  " +
@@ -60,10 +66,10 @@ export function cardBlocks(data, status) {
     section(next),
   ];
   if (status) blocks.push(context(status));
-  if (item.resolved || item.kind === "done" || item.kind === "upcoming")
-    blocks.push(actions(open));
-  else if (item.snoozed || item.sent)
-    blocks.push(actions(button("work_resolve", "Mark resolved", ref), open));
+  if (item.resolved || item.kind === "done" || item.kind === "upcoming") {
+    if (open.length) blocks.push(actions(...open));
+  } else if (item.snoozed || item.sent)
+    blocks.push(actions(button("work_resolve", "Mark resolved", ref), ...open));
   else
     blocks.push(
       actions(
@@ -74,14 +80,17 @@ export function cardBlocks(data, status) {
         ),
         button("work_snooze", "Snooze 24h", ref),
         button("work_resolve", "Mark resolved", ref),
-        open,
+        ...open,
       ),
     );
   return blocks;
 }
 const cardBody = (data, status) => ({
   ...hidePreviews,
-  text: "Chief of Staff · " + (status || "A commitment needs attention"),
+  text:
+    "Chief of Staff · " +
+    (data.item.facts.fictional ? "Fictional task · " : "") +
+    (status || "A commitment needs attention"),
   blocks: cardBlocks(data, status),
 });
 async function refresh(s, data, status) {
@@ -106,9 +115,9 @@ export async function deliverCard(s, card, rpc) {
   if (card.patch) {
     const i = card.item;
     const status = i.resolved
-      ? "Resolved for you · Linear unchanged"
+      ? "Resolved for you · Source unchanged"
       : i.kind === "done"
-        ? "Complete in Linear"
+        ? "Task complete"
         : i.kind === "upcoming"
           ? "No longer blocked or overdue"
           : i.snoozed
@@ -174,7 +183,8 @@ function editor(s, data) {
       },
     },
   ];
-  if (s.staffSend)
+  const canSend = s.staffSend && !item.facts.fictional;
+  if (canSend)
     blocks.push({
       type: "input",
       block_id: "recipient",
@@ -189,7 +199,7 @@ function editor(s, data) {
     });
   blocks.push(
     context(
-      s.staffSend
+      canSend
         ? "Review the exact text and recipient on the next screen. Nothing has been sent."
         : "Private draft only. Sending to staff is disabled.",
     ),
@@ -204,7 +214,8 @@ function editor(s, data) {
 }
 function confirmDraft(s, data) {
   const { item, recipient } = data;
-  const send = s.staffSend && /^U[A-Z0-9]+$/.test(recipient);
+  const send =
+    s.staffSend && !item.facts.fictional && /^U[A-Z0-9]+$/.test(recipient);
   return preview(
     send ? "Confirm message" : "Approve private draft",
     [
@@ -282,7 +293,7 @@ async function blockAction(s, p, receipt) {
       await refresh(
         s,
         data,
-        snooze ? "Snoozed for 24 hours" : "Resolved for you · Linear unchanged",
+        snooze ? "Snoozed for 24 hours" : "Resolved for you · Source unchanged",
       );
     else if (!data?.duplicate)
       await s.call("views.open", { trigger_id: p.trigger_id, view: changed() });
@@ -353,6 +364,7 @@ export async function workInteraction(s, p, receipt) {
     });
     if (result?.duplicate) return empty();
     if (!result?.item) return update(changed());
+    if (send && result.item.facts.fictional) return update(changed());
     if (send) s.background(sendReviewed(s, result));
     else s.background(refresh(s, result, "Draft approved · Only you"));
     return update(

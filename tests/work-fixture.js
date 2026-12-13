@@ -181,6 +181,23 @@ export async function workFixture(db) {
       }),
     );
   const sync = async () => dispatch(await trigger());
+  return {
+    ...f,
+    provider,
+    main,
+    connect,
+    start,
+    link,
+    choose,
+    today,
+    trigger,
+    dispatch,
+    sync,
+    ...workInteractions(f),
+  };
+}
+
+export function workInteractions(f) {
   const action = (actionId, item, event = crypto.randomUUID(), actor = user) =>
     f.signed({
       api_app_id: APP,
@@ -204,19 +221,5 @@ export async function workFixture(db) {
       type: "view_submission",
       view: { ...view, id: "VMODAL", state: { values } },
     });
-  return {
-    ...f,
-    provider,
-    main,
-    connect,
-    start,
-    link,
-    choose,
-    today,
-    trigger,
-    dispatch,
-    sync,
-    action,
-    modal,
-  };
+  return { action, modal };
 }

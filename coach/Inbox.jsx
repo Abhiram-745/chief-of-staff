@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { scripted } from "./scripted.js";
 import { art } from "../Artwork.jsx";
 import { ArrowRight, LockKeyhole } from "lucide-react";
 import { playbook } from "../supabase/functions/_shared/pilot.js";
@@ -16,7 +17,8 @@ const stamp = (value, timeZone) =>
 const ownerName = (owner, name) => (owner === "Me" ? "Me" : name);
 
 // Read-only refresh. Nothing in this component drives the delivery clock.
-export function usePrivateInbox(client, target) {
+export function usePrivateInbox(client, target, snapshot) {
+  const serverCoach = import.meta.env.VITE_SERVER_COACH_ENABLED === "true";
   const [rows, setRows] = useState(null);
   const [preferences, setPreferences] = useState(null);
   const [pilot, setPilot] = useState(false);
@@ -82,6 +84,12 @@ export function usePrivateInbox(client, target) {
   }
   async function coach(request) {
     if (!pilot) throw Error();
+    if (!serverCoach)
+      return scripted(
+        request,
+        snapshot,
+        wallTime(preferences?.zone || browserZone).slice(0, 10),
+      );
     const { data, error } = await client.functions.invoke("slack/coach", {
       body: { ...request, target },
       timeout: 25000,
@@ -104,6 +112,7 @@ export function usePrivateInbox(client, target) {
     pilot,
     preferences,
     preferencesSave,
+    serverCoach,
     coach,
     error,
     refresh,
@@ -133,7 +142,7 @@ export function InboxNotice({ inbox, open }) {
         {art(first.kind === "brief" ? "spark" : "calendar")}
         <span>
           <b>{title}</b>
-          <small>Open private inbox</small>
+          <small>Review privately</small>
         </span>
         <ArrowRight />
       </button>
@@ -477,7 +486,7 @@ export function PrivateInbox({
                       {r.inputs.origin === "openai"
                         ? "AI-assisted · reviewed"
                         : r.inputs.origin === "demo"
-                          ? "Playbook fallback"
+                          ? "Scripted suggestion"
                           : "Playbook"}{" "}
                       · {method.title}
                     </small>
