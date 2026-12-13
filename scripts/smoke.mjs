@@ -164,6 +164,15 @@ try {
               });
             verified = assured = true;
             return reply(session());
+          case "/rest/v1/rpc/work_today":
+            return reply({
+              items: [],
+              status: "disconnected",
+              installed,
+              paired: installed,
+            });
+          case "/functions/v1/slack/linear":
+            return reply({ enabled: false });
           case "/rest/v1/rpc/coach_inbox":
             return reply([]);
           case "/rest/v1/rpc/pilot_access":
@@ -273,6 +282,7 @@ try {
     await page.locator("[name=email]").fill(user.email);
     await page.locator("[name=password]").fill("fictional");
     await click("Sign in");
+    await click("Search or log an update");
     const composer = page.getByLabel(
       "Search your workspace or write an update",
     );
@@ -294,7 +304,8 @@ try {
     await click("Close");
     assert.equal(space.revision, 0);
     assert.equal(space.dashboard.people[0].update, "");
-    await click("Slack inbox");
+    if (width <= 920) await click("Toggle navigation");
+    await click("Connections");
     await page.getByText("Waiting on design", { exact: true }).waitFor();
     assert.equal(await button("Disconnect workspace").count(), owner ? 1 : 0);
     await page.locator("dialog form.lesson select").selectOption("0");
@@ -313,7 +324,10 @@ try {
     await page.locator("[name=date]").fill("2020-01-01");
     await click("Complete 1:1");
     await ready();
-    await page.getByText(/1 overdue/).waitFor();
+    await page
+      .getByRole("region", { name: "Needs attention" })
+      .getByText(/Overdue ·/)
+      .waitFor();
     await click("What’s overdue?");
     assert.match(await result.innerText(), /Ask for review/);
     await click("Dismiss results");
@@ -345,7 +359,8 @@ try {
     assert.equal(space.dashboard.meetings[0].notes, "Manager only");
     assert.equal(space.dashboard.meetings[0].dateAgreed, "2020-01-01");
     if (owner) {
-      await click("Slack inbox");
+      if (width <= 920) await click("Toggle navigation");
+      await click("Connections");
       page.once("dialog", (dialog) => dialog.accept());
       await click("Disconnect workspace");
       await page.getByText("No workspace connected").waitFor();
@@ -478,6 +493,7 @@ try {
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
+    await click("Search or log an update");
     await composer.fill("Design signed off");
     await composer.press("Control+Enter");
     await result.click();
@@ -492,10 +508,13 @@ try {
       .locator(".focusCard")
       .getByText(/Design signed off/)
       .waitFor();
+    await nav("People");
+    await page.getByText("Chris", { exact: true }).first().click();
     await page
-      .locator(".recentWork")
-      .getByText("Updated Chris’s context")
+      .locator("dialog")
+      .getByText("Design signed off", { exact: true })
       .waitFor();
+    await click("Close");
     revoked = true;
     await page.evaluate(() =>
       document.dispatchEvent(new Event("visibilitychange")),

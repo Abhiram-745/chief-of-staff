@@ -21,7 +21,7 @@ begin
     select l.company_id,l.manager_id from public.slack_links l
       join chief_private.pilot p on p.company=l.company_id
       where l.company_id=new.company_id and l.manager_id=new.manager_id
-        and l.actor is not null and l.team='T0CS2LJ77RS'
+        and l.actor is not null and l.team=p.allowed_team
     on conflict(company_id,manager_id) do update set
       attempts=0,available=statement_timestamp(),ticket=null,expires=null,consumed=false;
   return null;
@@ -49,7 +49,7 @@ $$;
 
 create function public.pilot_home_ticket(nonce uuid,acknowledge boolean default false)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare job chief_private.home_refresh; actor text; route jsonb;
+declare job chief_private.home_refresh; actor text; team_id text; route jsonb;
 begin
   if acknowledge then
     delete from chief_private.home_refresh where ticket=nonce and consumed;
@@ -58,10 +58,10 @@ begin
   update chief_private.home_refresh set consumed=true
     where ticket=nonce and expires>clock_timestamp() and not consumed returning * into job;
   if not found then return null; end if;
-  select l.actor into actor from public.slack_links l
-    where l.company_id=job.company_id and l.manager_id=job.manager_id and l.team='T0CS2LJ77RS';
+  select l.actor,l.team into actor,team_id from public.slack_links l
+    where l.company_id=job.company_id and l.manager_id=job.manager_id;
   if actor is null then return null; end if;
-  route:=public.pilot_route('T0CS2LJ77RS',actor);
+  route:=public.pilot_route(team_id,actor);
   if route->>'manager' is distinct from job.manager_id::text then return null; end if;
   return route||jsonb_build_object('actor',actor);
 end $$;
@@ -72,9 +72,10 @@ create function chief_private.pilot_tick()
 returns integer language plpgsql set search_path='' as $$
 declare target uuid; count_due integer; nonce uuid;
 begin
-  select company into target from chief_private.pilot;
-  if target is null then return 0; end if;
-  count_due:=chief_private.deliver_due(statement_timestamp(),target);
+  count_due:=0;
+  for target in select company from chief_private.pilot loop
+    count_due:=count_due+chief_private.deliver_due(statement_timestamp(),target);
+  end loop;
   begin
     for nonce in select * from chief_private.issue_home(statement_timestamp()) loop
       perform net.http_post(

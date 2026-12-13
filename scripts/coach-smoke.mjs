@@ -43,7 +43,7 @@ export async function coachSmoke(browser, width, origin, serve) {
           ),
         ),
       );
-    await page.goto(origin);
+    await page.goto(origin + "/demo");
     await click("Try the demo");
     await click("Try private coach");
     assert.equal(await stored(), null);

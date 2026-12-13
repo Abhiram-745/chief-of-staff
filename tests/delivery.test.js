@@ -1,8 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pilotFixture, edge, user } from "./pilot-fixture.js";
+import { TEAM, pilotFixture, edge, user } from "./pilot-fixture.js";
 import { prep } from "./inbox-fixture.js";
-import { TEAM } from "../supabase/functions/_shared/pilot.js";
 
 async function setup(t) {
   const f = await pilotFixture();
@@ -159,7 +158,12 @@ test("only the approved company can dispatch, changed evidence cancels a schedul
     "pending",
   );
   await assert.rejects(
-    as(null, "insert into chief_private.pilot(company) values($1)", other),
+    as(
+      null,
+      "insert into chief_private.pilot(company,allowed_team) values($1,$2)",
+      other,
+      TEAM,
+    ),
     /unique/,
   );
   await as(null, "delete from chief_private.pilot where company=$1", target);

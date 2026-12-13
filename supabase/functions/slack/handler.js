@@ -1,4 +1,6 @@
+import { isWork, workWrite, workInteraction } from "./card.js";
 import { interact, isWrite, publishHome } from "./interactions.js";
+import { teamId } from "../_shared/pilot.js";
 import { menu } from "./views.js";
 
 const encoder = new TextEncoder();
@@ -63,7 +65,8 @@ async function eventRequest(payload, team, backend) {
     return ack();
   if (event.type === "app_home_opened" && event.tab === "home") {
     const s = await backend.route(team, event.user, receipt);
-    if (s && !s.duplicate) s.background(publishHome(s));
+    if (!s) return denied();
+    if (!s.duplicate) s.background(publishHome(s));
     return ack();
   }
   if (
@@ -95,10 +98,10 @@ async function eventRequest(payload, team, backend) {
     blocks = [
       section(
         !ok
-          ? "Check your account and generate a fresh link code in Slack inbox. Use only your own code."
+          ? "Check your account and generate a fresh link code in Connections. Use only your own code."
           : code
             ? "Linked. Open Home or use /chief to prepare a 1:1, rehearse feedback or review follow-ups."
-            : "Saved to your private Slack inbox on the dashboard.",
+            : "Saved privately under Connections on your dashboard.",
       ),
     ];
   } else if (!s.link || /^link(?:\s|$)/i.test(update)) {
@@ -108,7 +111,7 @@ async function eventRequest(payload, team, backend) {
   } else {
     blocks = [
       section(
-        "Choose a private coaching task below. I haven’t saved this message. To keep an update in your dashboard inbox, send “save: UPDATE”.",
+        "Choose a private coaching task below. I haven’t saved this message. To keep an update in Connections, send “save: UPDATE”.",
       ),
       ...menu(s, await s.read("home")).blocks,
     ];
@@ -131,7 +134,7 @@ export function slackHandler(config, backend) {
   return async (request) => {
     if (request.method !== "POST")
       return new Response("POST required", { status: 405 });
-    if (!config.secret || !config.app || !config.team)
+    if (!config.secret || !config.app)
       return new Response("Setup required", { status: 503 });
     const body = await request.text();
     if (
@@ -171,15 +174,13 @@ export function slackHandler(config, backend) {
         payload.view?.team_id,
         payload.view?.app_installed_team_id,
         payload.context_team_id,
-      ].some((t) => t != null && t !== config.team) ||
+      ].some((t) => t != null && t !== team) ||
       [
         payload.api_app_id,
         payload.view?.app_id,
         ...(payload.authorizations || []).map((a) => a.api_app_id),
       ].some((a) => a != null && a !== config.app) ||
-      payload.authorizations?.some(
-        (a) => a.team_id && a.team_id !== config.team,
-      ) ||
+      payload.authorizations?.some((a) => a.team_id && a.team_id !== team) ||
       payload.is_enterprise_install === true
     )
       return denied();
@@ -188,7 +189,11 @@ export function slackHandler(config, backend) {
       typeof payload.challenge === "string"
     )
       return Response.json({ challenge: payload.challenge });
-    if (payload.api_app_id !== config.app || team !== config.team)
+    if (
+      payload.api_app_id !== config.app ||
+      !teamId.test(team) ||
+      (config.team && config.team !== team)
+    )
       return denied();
     try {
       if (payload.type === "event_callback")
@@ -212,10 +217,11 @@ export function slackHandler(config, backend) {
       const s = await backend.route(
         team,
         actor,
-        isWrite(payload) ? null : receipt,
+        isWrite(payload) || workWrite(payload) ? null : receipt,
       );
       if (!s) return denied();
       if (s.duplicate) return ack();
+      if (isWork(payload)) return await workInteraction(s, payload, receipt);
       return await interact(s, payload, receipt);
     } catch {
       return new Response("Request unavailable", { status: 503 });

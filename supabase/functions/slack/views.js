@@ -63,8 +63,7 @@ const field = (id, label, value, max_length = 500, optional = false) =>
     },
     optional,
   );
-const privateHint =
-  "Only you can see this view. Use fictional examples in this pilot.";
+const privateHint = "Private to you. Review before saving.";
 const scope = (s, data, extra) => ({
   link: s.link,
   revision: data.revision,
@@ -113,7 +112,7 @@ const choice = (kind) =>
 const setup = (origin) => [
   header("Connect your account"),
   section(
-    "Sign in to your company dashboard. Open Slack inbox, choose Generate link code, then send that command to this app in Messages. Only use your own code. It expires in ten minutes.",
+    "Sign in to your company dashboard. Open Connections, choose Generate link code, then send that command to this app in Messages. Only use your own code. It expires in ten minutes.",
   ),
   actions(dashboard(origin)),
 ];
@@ -171,7 +170,32 @@ export function menu(s, data, home = false) {
     ? setup(s.origin)
     : [
         header("Your chief of staff"),
-        context("Private · Chief of Staff Sandbox"),
+        context("Private · Only you"),
+        ...(data.work?.stale
+          ? [
+              section(
+                "Project updates are delayed. Check Connections on your dashboard before acting.",
+              ),
+              divider,
+            ]
+          : data.work?.first
+            ? [
+                section(
+                  data.work.count === 1
+                    ? "One project commitment needs attention."
+                    : data.work.count + " project commitments need attention.",
+                ),
+                actions(
+                  button(
+                    "work_review",
+                    "Review next task",
+                    data.work.first,
+                    true,
+                  ),
+                ),
+                divider,
+              ]
+            : []),
         section(next.label),
         actions(
           button("prep", choice("prep"), {}, next.id === "prep"),
@@ -194,7 +218,7 @@ export function menu(s, data, home = false) {
             ? "Inbox deliveries paused. You can still ask for help."
             : data.preferences.zone
               ? "Inbox only · " + data.preferences.zone
-              : "Choose your time zone in Coach inbox before scheduling.",
+              : "Set a time zone under Notifications on your dashboard.",
         ),
         actions(
           button("inbox", "Open private inbox", {}, next.id === "inbox"),
@@ -466,7 +490,7 @@ const needZone = (s) =>
     "Set your time zone",
     [
       section(
-        "Open Coach inbox on your dashboard and save your time zone under Delivery preferences. Then try again.",
+        "Open Notifications on your dashboard and save your time zone under Delivery preferences. Then try again.",
       ),
       actions(dashboard(s.origin)),
     ],
@@ -598,7 +622,7 @@ export function inbox(s, data, start = 0) {
           (playbook[j.inputs.technique] || playbook.blocker).title +
             " · " +
             (j.inputs.origin === "demo"
-              ? "Demo fallback"
+              ? "Playbook fallback"
               : j.inputs.origin === "openai"
                 ? "AI-assisted · reviewed"
                 : "Reviewed playbook"),

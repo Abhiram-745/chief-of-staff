@@ -3,15 +3,11 @@
 import assert from "node:assert/strict";
 import { createHmac, randomBytes } from "node:crypto";
 import { createApp } from "../supabase/functions/slack/app.js";
-import {
-  APP,
-  TEAM,
-  SCOPES,
-  PROJECT,
-} from "../supabase/functions/_shared/pilot.js";
+import { APP, SCOPES, PROJECT } from "../supabase/functions/_shared/pilot.js";
 import { fixtureDatabase } from "./fixture.js";
 import { snapshot } from "./inbox-fixture.js";
 
+export const TEAM = "TFIXTURE";
 export const preview = "https://preview.example.test";
 export const edge = PROJECT + "/functions/v1/slack";
 export const user = "UMANAGER";
@@ -47,7 +43,7 @@ export function responseFixture(model, data) {
   };
 }
 
-export async function pilotFixture(database) {
+export async function pilotFixture(database, provider = {}) {
   const db = database || (await fixtureDatabase());
   const pending = [],
     calls = [],
@@ -82,7 +78,17 @@ export async function pilotFixture(database) {
         .map((k, i) => k + "=>$" + (i + 1))
         .join(",") +
       ")";
-    return one(id, sql, ...Object.values(args));
+    // node-postgres sends JS arrays as PostgreSQL array literals, whereas
+    // PostgREST sends issues as JSONB. bot_ids intentionally remains text[].
+    return one(
+      id,
+      sql,
+      ...Object.entries(args).map(([key, value]) =>
+        name === "work_observe" && key === "issues"
+          ? JSON.stringify(value)
+          : value,
+      ),
+    );
   };
   const target = await one(owner, "join_company('Owner','Fictional')");
   const other = await one(outsider, "join_company('Other','Elsewhere')");
@@ -94,7 +100,12 @@ export async function pilotFixture(database) {
   data.meetings[0].repeat = 7;
   await one(manager, "save_dashboard($1,0,$2)", target, data);
   assert.equal(await rpc(manager, "pilot_access", { target }), false);
-  await as(null, "insert into chief_private.pilot(company) values($1)", target);
+  await as(
+    null,
+    "insert into chief_private.pilot(company,allowed_team) values($1,$2)",
+    target,
+    TEAM,
+  );
   const config = {
     SUPABASE_URL: PROJECT,
     APP_ORIGIN: preview,
@@ -107,6 +118,8 @@ export async function pilotFixture(database) {
     SUPABASE_SERVICE_ROLE_KEY: crypto.randomUUID(),
     SUPABASE_ANON_KEY: crypto.randomUUID(),
     OPENAI_API_KEY: crypto.randomUUID(),
+    OPENAI_DAILY_BUDGET_CENTS: "500",
+    ...provider.config,
   };
   const token = crypto.randomUUID();
   const respond = async (url, options) => {
@@ -130,6 +143,8 @@ export async function pilotFixture(database) {
       const value = await rpc(actor, name, JSON.parse(body));
       return Response.json(value);
     }
+    if (url.startsWith("https://api.linear.app/") && provider.linear)
+      return provider.linear(url, options);
     if (url === "https://api.openai.com/v1/responses") {
       assert.equal(headers.Authorization, "Bearer " + config.OPENAI_API_KEY);
       const p = JSON.parse(body);
@@ -159,6 +174,10 @@ export async function pilotFixture(database) {
     if (method === "auth.revoke")
       return Response.json({ ok: true, revoked: true });
     calls.push({ method, ...JSON.parse(body) });
+    if (provider.slack) {
+      const res = await provider.slack(calls.at(-1));
+      if (res) return res;
+    }
     return Response.json({ ok: true, view: { id: "V123", hash: "hash" } });
   };
   const app = createApp(

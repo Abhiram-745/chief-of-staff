@@ -31,6 +31,7 @@ export function usePrivateInbox(client, target) {
         client.rpc("pilot_access", { target }),
       ]);
       if (error) throw error;
+      if (access.error && access.error.code !== "PGRST202") throw access.error;
       if (!Array.isArray(data)) throw Error();
       const prefs =
         access.data === true
@@ -476,7 +477,7 @@ export function PrivateInbox({
                       {r.inputs.origin === "openai"
                         ? "AI-assisted · reviewed"
                         : r.inputs.origin === "demo"
-                          ? "Demo fallback"
+                          ? "Playbook fallback"
                           : "Playbook"}{" "}
                       · {method.title}
                     </small>

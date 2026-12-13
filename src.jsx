@@ -32,6 +32,13 @@ import "./style.css";
 import { Today } from "./Today.jsx";
 import "./dashboard.css";
 import "./workspace.css";
+import {
+  ManagerToday,
+  WorkReview,
+  ProjectAlerts,
+  useWork,
+} from "./coach/Work.jsx";
+import "./coach/work.css";
 import { art } from "./Artwork.jsx";
 
 function day(offset = 0) {
@@ -144,8 +151,18 @@ function Modal({ title, close, children, saving }) {
   const ref = useRef();
   useEffect(() => {
     const el = ref.current;
+    const trigger = document.activeElement;
     el.showModal();
-    return () => el.close();
+    return () => {
+      el.close();
+      // Return keyboard users to the action that opened this dialog.
+      if (trigger?.getClientRects().length && trigger !== document.body)
+        trigger.focus({ preventScroll: true });
+      else
+        document
+          .querySelector('main [aria-label="Toggle navigation"]')
+          ?.focus({ preventScroll: true });
+    };
   }, []);
   return (
     <dialog
@@ -202,6 +219,7 @@ function App({
   );
   const [recent, setRecent] = useState(null);
   const inbox = usePrivateInbox(client, space?.company_id);
+  const work = useWork(client, space, inbox);
   const coach = useDemoCoach(!space);
   const coachEntry = space ? (
     <InboxNotice inbox={inbox} open={() => show("inbox")} />
@@ -251,6 +269,52 @@ function App({
     };
   }, [space, panel, sync, inbox.pilot, inbox.refresh]);
   const [hidden, toggle] = useState(false);
+  const [narrow, setNarrow] = useState(
+    () => matchMedia("(max-width: 920px)").matches,
+  );
+  const drawer = narrow && hidden;
+  const rail = useRef(null);
+  useEffect(() => {
+    const viewport = matchMedia("(max-width: 920px)");
+    const resize = () => {
+      setNarrow(viewport.matches);
+      toggle(false);
+    };
+    viewport.addEventListener("change", resize);
+    return () => viewport.removeEventListener("change", resize);
+  }, []);
+  useEffect(() => {
+    if (!drawer || panel) return;
+    const nav = rail.current;
+    const options = () =>
+      [...nav.querySelectorAll("button:not([disabled])")].filter(
+        (b) => b.getClientRects().length,
+      );
+    options()[0]?.focus();
+    const keyboard = (e) => {
+      if (e.key === "Escape") {
+        toggle(false);
+        return;
+      }
+      if (e.key !== "Tab") return;
+      const buttons = options();
+      const [from, to] = e.shiftKey
+        ? [buttons[0], buttons.at(-1)]
+        : [buttons.at(-1), buttons[0]];
+      if (document.activeElement === from) {
+        e.preventDefault();
+        to?.focus();
+      }
+    };
+    document.addEventListener("keydown", keyboard);
+    return () => {
+      document.removeEventListener("keydown", keyboard);
+      if (!document.querySelector("dialog[open]"))
+        document
+          .querySelector('main [aria-label="Toggle navigation"]')
+          ?.focus({ preventScroll: true });
+    };
+  }, [drawer, panel]);
   const [filter, setFilter] = useState("Open");
   const [search, setSearch] = useState("");
   const [warning, warn] = useState("");
@@ -326,6 +390,7 @@ function App({
     }
   }
   function show(type, id, extra = {}) {
+    if (drawer) toggle(false);
     setPanel({ type, person: id, ...extra });
   }
   function prepare(m, slack = false, suggestion, technique) {
@@ -546,7 +611,10 @@ function App({
   const slackButton = (
     <button
       className="sandbox outline"
-      onClick={() => show(space ? "connect" : "slack")}
+      onClick={() => {
+        toggle(false);
+        show(space ? "connect" : "slack");
+      }}
     >
       <Slack />
       {space ? "Slack inbox" : "Slack sandbox"}
@@ -572,7 +640,11 @@ function App({
       aria-busy={sync === "saving"}
       className={"app " + (hidden ? "toggle" : "")}
     >
-      <aside className="shell-rail">
+      <aside
+        ref={rail}
+        className="shell-rail"
+        aria-label="Workspace navigation"
+      >
         <div className="brand">
           <span className="mark">
             <i />
@@ -616,23 +688,6 @@ function App({
         )}
         <nav>
           <h4 className="shell-label">Manage</h4>
-          {space && (
-            <button
-              className="shell-row"
-              aria-label="Coach inbox"
-              onClick={() => {
-                toggle(false);
-                show("inbox");
-              }}
-            >
-              {art("spark")}Coach inbox
-              {inbox.unread > 0 && (
-                <span className="count" aria-label={inbox.unread + " unread"}>
-                  {inbox.unread}
-                </span>
-              )}
-            </button>
-          )}
           {pages.map((name, i) => (
             <React.Fragment key={name}>
               {i === 4 && <h4 className="shell-label">Workspace</h4>}
@@ -649,11 +704,31 @@ function App({
           ))}
           <button
             className="shell-row"
-            onClick={() => show(space ? "connect" : "slack")}
+            onClick={() => {
+              toggle(false);
+              show(space ? "connect" : "slack");
+            }}
           >
             {art("connections")}
-            {space ? "Slack connection" : "Slack demo"}
+            {space ? "Connections" : "Slack demo"}
           </button>
+          {space && (
+            <button
+              className="shell-row"
+              aria-label="Notifications"
+              onClick={() => {
+                toggle(false);
+                show("inbox");
+              }}
+            >
+              {art("settings")}Notifications
+              {inbox.unread > 0 && (
+                <span className="count" aria-label={inbox.unread + " unread"}>
+                  {inbox.unread}
+                </span>
+              )}
+            </button>
+          )}
           <h4 className="shell-label">{space ? "Access" : "Support"}</h4>
           {space ? (
             <>
@@ -725,11 +800,16 @@ function App({
       {hidden && (
         <button
           className="shade"
+          tabIndex={-1}
           aria-label="Close navigation"
           onClick={() => toggle(false)}
         />
       )}
-      <main className="shell-canvas" data-inset="true">
+      <main
+        className="shell-canvas"
+        data-inset="true"
+        inert={drawer ? "" : undefined}
+      >
         {page !== "Today" && (
           <header>
             <button
@@ -741,7 +821,7 @@ function App({
             <span className="divider" />
             {page}
             {sync === "saving" && <small role="status">Saving…</small>}
-            {slackButton}
+            {!space && slackButton}
           </header>
         )}
         <article className={page === "Today" ? "dsh dsh-wrap" : undefined}>
@@ -750,7 +830,31 @@ function App({
             coach?.state?.reminder &&
             !coach.state.completedAt &&
             coachEntry}
-          {page === "Today" ? (
+          {page === "Today" && space ? (
+            <ManagerToday
+              {...{
+                work,
+                inbox,
+                coachEntry,
+                today,
+                people,
+                tasks,
+                plan,
+                openTasks,
+                next,
+                past,
+                future,
+                show,
+                prepare,
+                label,
+                time,
+                taskList,
+                sync,
+              }}
+              toggleNav={() => toggle(!hidden)}
+              collapsed={hidden}
+            />
+          ) : page === "Today" ? (
             <Today
               coachEntry={coachEntry}
               {...{
@@ -892,6 +996,7 @@ function App({
                 />
               )}
               {page === "Playbook" &&
+                location.pathname === "/tools/coaching" &&
                 inbox.pilot &&
                 space.companies.owner_id === space.manager_id && (
                   <CompareCoaching coach={inbox.coach} />
@@ -911,7 +1016,8 @@ function App({
               digest: "Weekly review",
               add: "Add a direct report",
               invite: "Invite a manager",
-              connect: "Slack inbox",
+              connect: "Connections",
+              work: "Review task",
               profile: "Team member",
               brief: meeting?.finished ? "Conversation recap" : "1:1 brief",
               task: task ? "Edit follow-up" : "New follow-up",
@@ -925,11 +1031,20 @@ function App({
               help: "About this demo",
               reset: "Reset demo?",
               coach: "Private 1:1 coach",
-              inbox: "Coach inbox",
+              inbox: "Notifications",
             }[panel.type]
           }
           close={close}
         >
+          {panel.type === "work" && space && (
+            <WorkReview
+              work={work}
+              item={panel.item}
+              technique={inbox.preferences?.technique}
+              close={close}
+            />
+          )}
+          {panel.type === "inbox" && space && <ProjectAlerts work={work} />}
           {panel.type === "inbox" && space && (
             <PrivateInbox
               reminderId={panel.reminderId}
@@ -989,6 +1104,8 @@ function App({
             <SlackInbox
               manager={space.manager_id}
               coaching={inbox}
+              work={work}
+              close={() => go("Today")}
               company={space.company_id}
               companyName={space.companies.name}
               people={people}

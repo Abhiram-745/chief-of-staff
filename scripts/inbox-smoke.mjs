@@ -99,7 +99,7 @@ export async function closedBrowserSmoke(db, race) {
         page.getByRole("button", { name, exact: true }).click();
       const menu = async () => {
         if (width < 920) await click("Toggle navigation");
-        await click("Coach inbox");
+        await click("Notifications");
         await page.getByRole("button", { name: "Refresh" }).waitFor();
       };
       await page.goto(origin);

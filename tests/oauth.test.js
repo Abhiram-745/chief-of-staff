@@ -27,12 +27,12 @@ test("OAuth gate, fixed redirect, single-use exchange, tenant-bound encryption a
       if (args.target !== target) return null;
       if (args.action === "start") {
         digest = args.nonce;
-        return true;
+        return config.team;
       }
       if (args.action === "consume") {
         if (!digest || digest !== args.nonce) return false;
         digest = null;
-        return true;
+        return config.team;
       }
       if (args.action === "install") {
         install = {
@@ -154,7 +154,7 @@ test("refuses unverified users and unexpected grants", async () => {
       user: async () => crypto.randomUUID(),
       rpc: async (_, args) => {
         calls.push(args.action);
-        return true;
+        return config.team;
       },
       slack: async () => ({
         ok: true,

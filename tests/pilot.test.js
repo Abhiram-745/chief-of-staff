@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { APP, TEAM } from "../supabase/functions/_shared/pilot.js";
-import { pilotFixture, edge, user, examples } from "./pilot-fixture.js";
+import { APP } from "../supabase/functions/_shared/pilot.js";
+import { TEAM, pilotFixture, edge, user, examples } from "./pilot-fixture.js";
 
 const expected = "Review the hand-off with design";
 async function fixture(t) {

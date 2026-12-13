@@ -26,7 +26,7 @@ begin
   perform 1 from public.slack_links l join chief_private.installs i
     on i.company=l.company_id and i.team=l.team join chief_private.pilot p on p.company=i.company
     where l.company_id=target and l.manager_id=who and l.binding=link
-      and i.team='T0CS2LJ77RS' and not i.revoking for share of l,i,p;
+      and i.team=p.allowed_team and not i.revoking for share of l,i,p;
   if not found or not chief_private.pilot_member(target,who,link)
     then raise exception 'Unlinked' using errcode='42501'; end if;
   if not public.claim_slack_event(receipt) then return '{"duplicate":true}'; end if;
@@ -86,9 +86,9 @@ create function public.pilot_dm(workspace text,sender text,receipt text,
 returns boolean language plpgsql security definer set search_path='' as $$
 declare target uuid; who uuid;
 begin
-  if workspace is distinct from 'T0CS2LJ77RS' or sender !~ '^U[A-Z0-9]{1,31}$'
+  if workspace is null or sender !~ '^U[A-Z0-9]{1,31}$'
     or operation not in ('save','link') then return false; end if;
-  select company into target from chief_private.pilot;
+  select company into target from chief_private.pilot where allowed_team=workspace for share;
   if target is null then return false; end if;
   select s.manager_id into who from public.manager_spaces s join public.slack_links l using(company_id,manager_id)
     where s.company_id=target and not s.suspended

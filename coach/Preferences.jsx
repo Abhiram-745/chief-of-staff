@@ -76,8 +76,8 @@ export function Preferences({ inbox }) {
     <details className="inboxSetup deliverySettings">
       <summary>Delivery preferences</summary>
       <p>
-        Private inbox only. Each brief or reminder needs your approval. Your
-        Slack Home shows an unread count when linked.
+        Quiet hours and pause apply to private Slack cards, briefs and
+        reminders. Briefs and reminders stay in your private inbox.
       </p>
       <form onSubmit={save}>
         <fieldset className="coachFields" disabled={pending}>

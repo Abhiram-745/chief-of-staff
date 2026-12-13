@@ -1,0 +1,603 @@
+.managerDay {
+  --sub: #596275;
+  width: min(100%, 888px);
+  margin: 0 auto;
+  padding: clamp(22px, 4vw, 46px) 0 30px;
+  line-height: 1.5;
+}
+.dayBar,
+.dayState,
+.agendaRow,
+.workAdvice,
+.riskLine,
+.actionLine,
+.workMeta,
+.sourceLink,
+.workTool h3,
+.workActions,
+.setupSteps,
+.setupSteps li,
+.setupSteps span {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.managerDay :is(button, a):focus-visible,
+dialog :is(button, a, summary):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+.dayBar {
+  gap: 16px;
+}
+.dayBar h1 {
+  font-size: 31px;
+  letter-spacing: -0.045em;
+}
+.dayBar > span {
+  color: var(--sub);
+  font-size: 14px;
+}
+.dayBar .navTrigger {
+  color: var(--sub);
+  margin-left: -7px;
+  min-width: 38px;
+}
+.dayBar .navTrigger:hover {
+  background: #f4f6fa;
+}
+.daySearch {
+  color: #505a71;
+  border: 1px solid #dde1eb;
+  border-radius: 11px;
+  margin-left: auto;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.daySearch svg {
+  width: 16px;
+}
+.dayComposer .dsh-ask {
+  max-width: none;
+}
+.dayComposer .dsh-ask-shell {
+  background: #f2f5fc;
+}
+.dayComposer .dsh-ask-hint {
+  color: var(--sub);
+}
+.todaySection {
+  margin-top: 32px;
+}
+.todaySection h2 {
+  font-size: 17px;
+  letter-spacing: -0.025em;
+  margin-bottom: 11px;
+}
+.todaySection h2 span {
+  min-width: 23px;
+  padding: 2px 6px;
+  text-align: center;
+  font-weight: 550;
+  color: #505b70;
+  font-size: 12px;
+  border-radius: 7px;
+  background: #f1f3f7;
+  letter-spacing: normal;
+}
+.todaySection:has(.attentionCard, .taskSoon) h2 span {
+  background: #fff0db;
+  color: #8d4806;
+}
+.todayRows {
+  border: 1px solid #e3e6ee;
+  border-radius: 16px;
+  box-shadow: 0 2px 3px #28396c04;
+}
+.todayRows:has(.attentionCard) {
+  box-shadow: var(--dsh-shadow);
+}
+.todayRows > * + * {
+  border-top: 1px solid var(--line);
+}
+.todayRows > :first-child {
+  border-top-left-radius: 16px;
+  border-top-right-radius: 16px;
+}
+.todayRows > :last-child {
+  border-bottom-left-radius: 16px;
+  border-bottom-right-radius: 16px;
+}
+.todayRows > .coachEntry {
+  margin: 0;
+  padding: 12px;
+}
+.dayState,
+.agendaRow {
+  margin: 0;
+  width: 100%;
+  padding: 17px 20px;
+  border-radius: 0;
+  font-size: 14px;
+  text-align: left;
+  justify-content: flex-start;
+}
+.dayState {
+  color: var(--sub);
+}
+.agendaRow > span,
+.dayState > span {
+  min-width: 0;
+  flex: 1;
+}
+.agendaRow > svg,
+.dayState > svg {
+  color: #808aa0;
+}
+.dayState > .lucide-circle-check,
+.agendaRow > .lucide-circle-check {
+  color: #248061;
+}
+.agendaRow strong,
+.dayState button,
+.dayState a {
+  font-size: 13px;
+  color: var(--blue);
+  font-weight: 530;
+  margin-left: auto;
+}
+.dayState > a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  text-decoration: none;
+}
+.dayState button.outline {
+  background: white;
+  border: 1px solid #cbd6f7;
+  border-radius: 10px;
+}
+.dayState button.outline:hover {
+  background: #edf2ff;
+}
+.dayState b,
+.agendaRow b {
+  display: block;
+  font-size: 15px;
+  font-weight: 560;
+  letter-spacing: -0.012em;
+  color: #161b26;
+}
+.dayState small,
+.agendaRow small,
+.attentionCard small,
+.workTool small,
+.workReview small {
+  display: block;
+  color: #596275;
+  font-size: 13px;
+  font-weight: 400;
+  margin: 3px 0 0;
+  line-height: 1.5;
+}
+.agendaRow .lastUpdate {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dayState.setupNudge {
+  background: linear-gradient(105deg, #f4f7ff, #fff);
+  padding-block: 22px;
+}
+.setupNudge svg.pythe-3d-icon {
+  width: 30px;
+  height: 30px;
+}
+.attentionCard {
+  padding: 18px 22px 20px;
+}
+.riskLine,
+.workMeta {
+  font-size: 13px;
+  color: var(--sub);
+  gap: 10px;
+  line-height: 1.45;
+}
+.riskLine > span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flag {
+  flex-shrink: 0;
+  font-weight: 550;
+  font-size: 12px;
+  padding: 3px 9px;
+  background: #fff1d8;
+  color: #854800;
+  border-radius: 8px;
+}
+.flag.overdue {
+  background: #ffede9;
+  color: #a6351e;
+}
+.sourceLink {
+  margin-left: auto;
+  gap: 3px;
+  border-radius: 4px;
+  color: #274cba;
+  font-weight: 550;
+  font-size: 13px;
+  text-decoration: none;
+  width: fit-content;
+  max-width: 40%;
+  min-height: 30px;
+}
+.sourceLink svg,
+.dayState a svg {
+  width: 15px;
+}
+.sourceLink:hover,
+.dayState a:hover {
+  text-decoration: underline;
+}
+.attentionCard h3,
+.workReview h3 {
+  font-size: 21px;
+  letter-spacing: -0.03em;
+  font-weight: 590;
+  margin: 9px 0 4px;
+  line-height: 1.3;
+  text-wrap: pretty;
+}
+.workMeta {
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.workMeta span + span::before {
+  content: "·";
+  margin-right: 7px;
+}
+.attentionCard p,
+.workReview p {
+  color: #424b5d;
+  margin: 12px 0;
+}
+.actionLine {
+  justify-content: space-between;
+  border-top: 1px solid #ebedf3;
+  padding-top: 14px;
+}
+.workAdvice {
+  gap: 9px;
+  color: #2e3d6c;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.actionLine button,
+.workTool button,
+.workActions button {
+  padding: 10px 13px;
+  border-radius: 10px;
+  font-size: 13px;
+  flex: none;
+  min-height: 38px;
+  margin: 0;
+}
+.attentionCard > small {
+  margin-top: 10px;
+}
+.taskWrap .list {
+  margin: 0;
+  padding: 6px 14px;
+  border: 0;
+  box-shadow: none;
+}
+.taskWrap .taskGroup {
+  border-radius: 8px;
+}
+.taskWrap .taskSummary {
+  flex: 1;
+}
+.workReview,
+.workTool {
+  overflow-wrap: anywhere;
+}
+.workReview .sourceLink {
+  margin: 0;
+}
+.workReview .workAdvice {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f3f6ff;
+}
+.workReview textarea {
+  line-height: 1.55;
+}
+.workActions {
+  margin-top: 18px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.workTool {
+  border-top: 1px solid var(--line);
+  margin: 15px 0 8px;
+  padding-top: 14px;
+}
+.workTool h3 {
+  margin: 4px 0 8px;
+  gap: 8px;
+}
+.linearLogo {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background:
+    linear-gradient(45deg, transparent 50%, #35394c 50%),
+    repeating-linear-gradient(45deg, #35394c 0 3px, transparent 3px 4px);
+}
+.workTool h3 small {
+  margin: 0 0 0 auto;
+  line-height: 1;
+  font-size: 12px;
+  background: #f3f5fa;
+  border-radius: 5px;
+  padding: 5px 8px;
+}
+.workTool label {
+  margin: 13px 0 5px;
+}
+.workTool form button {
+  margin-top: 14px;
+}
+.workTool .disconnect {
+  color: #9d341d;
+}
+.setupSteps {
+  list-style: none;
+  padding: 5px 0 16px;
+  margin: 0;
+  gap: 8px;
+  align-items: start;
+}
+.setupSteps li {
+  flex: 1;
+  color: #616b80;
+  font-size: 12px;
+  font-weight: 500;
+  gap: 6px;
+  flex-direction: column;
+  text-align: center;
+}
+.setupSteps span {
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  justify-content: center;
+}
+.setupSteps [data-complete="true"] span {
+  background: #e7f6ee;
+  color: #13734f;
+  border-color: transparent;
+}
+.setupSteps svg {
+  width: 14px;
+  stroke-width: 2.6px;
+}
+.setupSteps [aria-current] {
+  color: var(--blue);
+}
+.setupSteps [aria-current] span {
+  background: var(--blue);
+  color: white;
+}
+@media (max-width: 620px) {
+  .managerDay {
+    padding-top: 14px;
+  }
+  .dayBar {
+    gap: 7px;
+  }
+  .dayBar h1 {
+    font-size: 24px;
+  }
+  .dayBar > span {
+    font-size: 12px;
+  }
+  .dayBar .navTrigger,
+  .daySearch {
+    min-height: 42px;
+    min-width: 42px;
+    padding: 7px;
+  }
+  .daySearch span {
+    display: none;
+  }
+  .daySearch svg {
+    width: 18px;
+  }
+  .todaySection {
+    margin-top: 22px;
+  }
+  .dayState,
+  .agendaRow {
+    padding: 14px;
+    gap: 9px;
+    flex-wrap: wrap;
+  }
+  .dayState > span {
+    flex: 1 0 calc(100% - 44px);
+  }
+  .dayState button,
+  .dayState a {
+    margin-left: 25px;
+    padding: 6px;
+    min-height: 40px;
+  }
+  .dayState.setupNudge {
+    padding-block: 16px;
+  }
+  .setupNudge .outline {
+    margin-left: 38px;
+  }
+  .agendaRow > strong {
+    margin-left: auto;
+    max-width: 25%;
+    text-align: right;
+  }
+  .attentionCard {
+    padding: 12px 15px 16px;
+  }
+  .attentionCard h3 {
+    font-size: 19px;
+  }
+  .riskLine,
+  .workMeta {
+    font-size: 12px;
+  }
+  .actionLine {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .actionLine button,
+  .workActions button,
+  .workTool button {
+    min-height: 44px;
+  }
+  .workActions button {
+    flex: 1 1 auto;
+  }
+  .workActions .blue {
+    width: 100%;
+  }
+  .workTool input,
+  .workTool select,
+  .workReview textarea,
+  .dayComposer textarea {
+    font-size: 16px;
+  }
+  .setupSteps li {
+    font-size: 11px;
+  }
+  .setupSteps {
+    gap: 4px;
+  }
+  .taskWrap .list {
+    padding: 6px;
+  }
+  .workTool button {
+    width: 100%;
+  }
+  .workTool .disconnect {
+    margin: 6px 0;
+  }
+}
+.daySectionTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 11px;
+}
+.daySectionTop h2 {
+  margin: 0;
+}
+.daySectionTop > button {
+  font-size: 13px;
+  margin-block: -7px;
+  min-height: 38px;
+  color: var(--blue);
+  gap: 5px;
+}
+.daySectionTop > button svg {
+  width: 15px;
+}
+.managerDay .taskWrap .list {
+  padding: 0;
+  margin: 0;
+}
+.managerDay .taskGroup {
+  padding: 16px 20px;
+  gap: 10px;
+}
+.managerDay .taskWrap .taskTools {
+  gap: 6px;
+}
+.managerDay .taskWrap .taskTools button {
+  font-size: 13px;
+}
+.managerDay .taskBody .dsh-row-title {
+  font-size: 15px;
+  font-weight: 560;
+}
+.managerDay .taskSummary .dsh-row-meta {
+  font-size: 13px;
+}
+.managerDay .dsh-row-meta > span:nth-child(2)::before {
+  content: "·";
+  margin-right: 6px;
+}
+.workTool .shareField {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: flex-start;
+  line-height: 1.45;
+}
+.workTool .shareField input {
+  flex: none;
+  margin: 1px 0;
+}
+.projectReady {
+  color: #146749;
+  font-size: 13px;
+  background: #f0f9f4;
+  border-radius: 10px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+}
+.projectReady + .workTool {
+  border: 0;
+  padding: 0;
+}
+@media (max-width: 620px) {
+  .managerDay .taskGroup {
+    padding: 14px 13px 7px;
+    gap: 4px;
+  }
+  .managerDay .taskGroup .task {
+    flex-basis: 100%;
+  }
+  .managerDay .taskWrap .taskTools {
+    margin-left: 21px;
+    gap: 2px;
+    flex: 1;
+    justify-content: space-between;
+  }
+  .managerDay .taskWrap .taskTools button {
+    min-height: 38px;
+    font-size: 12px;
+  }
+  .managerDay .taskSummary .dsh-row-meta {
+    gap: 3px;
+  }
+}
+.managerDay .taskBody .dsh-row-meta > span:first-child {
+  flex: none;
+  max-width: 100%;
+}
+.managerDay .taskBody .dsh-row-meta {
+  justify-content: flex-start;
+}
+@media (max-width: 620px) {
+  .managerDay .taskGroup {
+    padding-inline: 14px;
+  }
+  .managerDay .taskWrap .list {
+    padding: 0;
+  }
+  .managerDay .dayState > a {
+    margin-left: 24px;
+  }
+}

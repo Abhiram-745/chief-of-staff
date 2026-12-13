@@ -1,22 +1,25 @@
+import { SetupSteps, WorkTool } from "./coach/Work.jsx";
 import { SessionGate } from "./Security.jsx";
 import React, { useEffect, useState } from "react";
 import { createClient } from "@supabase/supabase-js";
 import {
   APP,
-  TEAM,
+  teamId,
   PROJECT,
   SCOPES,
   uuid,
 } from "./supabase/functions/_shared/pilot.js";
 
 // Strip OAuth data before initializing Supabase Auth or rendering the page.
-let slackReturn;
-if (location.hash.startsWith("#slack_state=")) {
+let connectionReturn;
+if (/^#(slack|linear)_state=/.test(location.hash)) {
   const params = new URLSearchParams(location.hash.slice(1));
   history.replaceState(null, "", location.pathname);
-  slackReturn = {
-    state: params.get("slack_state"),
-    code: params.get("slack_code") || "",
+  const provider = params.has("linear_state") ? "linear" : "slack";
+  connectionReturn = {
+    provider,
+    state: params.get(provider + "_state"),
+    code: params.get(provider + "_code") || "",
   };
 }
 const installEnabled =
@@ -71,7 +74,9 @@ function SignIn({ demo }) {
   return (
     <>
       <h1>{signup ? "Create your account" : "Welcome back"}</h1>
-      <p>Keep your 1:1s, coaching notes and follow-ups together.</p>
+      <p>
+        See what needs your attention, from project blockers to your next 1:1.
+      </p>
       <Form
         key={signup}
         action={signup ? "Create account" : "Sign in"}
@@ -111,7 +116,9 @@ function SignIn({ demo }) {
       <button onClick={() => setSignup(!signup)}>
         {signup ? "Already registered? Sign in" : "Create an account"}
       </button>
-      <button onClick={demo}>Try the demo</button>
+      {location.pathname === "/demo" && (
+        <button onClick={demo}>Try the demo</button>
+      )}
     </>
   );
 }
@@ -218,36 +225,46 @@ function Workspaces({ user, Dashboard }) {
   const [outcome, setOutcome] = useState("");
   useEffect(() => {
     async function resume() {
-      const result = slackReturn;
-      if (!result) return load();
-      slackReturn = null;
+      if (!connectionReturn) return load();
+      const { provider, ...result } = connectionReturn;
+      connectionReturn = null;
+      const linear = provider === "linear";
       let target;
       try {
-        const pending = JSON.parse(sessionStorage.getItem("slackInstall"));
-        sessionStorage.removeItem("slackInstall");
+        const pending = JSON.parse(
+          sessionStorage.getItem(provider + "Install"),
+        );
+        sessionStorage.removeItem(provider + "Install");
         if (
           !pending ||
           pending.state !== result.state ||
           !uuid.test(result.state) ||
+          !uuid.test(pending.target) ||
           pending.owner !== user ||
           !(pending.expires > Date.now())
         )
           throw Error();
         target = pending.target;
-        const { data, error } = await manageSlack({
-          action: "finish",
-          target,
-          ...result,
-        });
+        const body = { action: "finish", target, ...result };
+        const { data, error } = linear
+          ? await client.functions.invoke("slack/linear", {
+              body,
+              timeout: 18000,
+            })
+          : await manageSlack(body);
         if (error) throw error;
         setOutcome(
           data.connected
-            ? "Workspace connected. Link your personal Slack account below."
-            : "Installation cancelled.",
+            ? linear
+              ? "Linear connected. Choose the project to check below."
+              : "Workspace connected. Link your personal Slack account below."
+            : "Connection cancelled.",
         );
       } catch {
         setOutcome(
-          "Slack installation failed. Check the workspace and start again.",
+          linear
+            ? "Linear connection failed. Check access and start again."
+            : "Slack installation failed. Check the workspace and start again.",
         );
       }
       await load(target);
@@ -397,6 +414,8 @@ export function SlackInbox({
   companyName,
   manager,
   coaching,
+  work,
+  close,
   people,
   open,
   owner,
@@ -404,12 +423,12 @@ export function SlackInbox({
 }) {
   const [activity, setActivity] = useState([]);
   const [install, setInstall] = useState(null);
-  const approved = coaching.pilot && (!install || install.team === TEAM);
+  const approved = coaching.pilot && (!install || teamId.test(install.team));
   const active = approved && install && !install.revoking;
   const slackUrl =
     active &&
     "https://slack.com/app_redirect?" +
-      new URLSearchParams({ app: APP, team: TEAM });
+      new URLSearchParams({ app: APP, team: install.team });
   async function manage(action) {
     if (
       action === "disconnect" &&
@@ -427,7 +446,7 @@ export function SlackInbox({
         if (
           auth.origin !== "https://slack.com" ||
           auth.pathname !== "/oauth/v2/authorize" ||
-          auth.searchParams.get("team") !== TEAM ||
+          !teamId.test(auth.searchParams.get("team")) ||
           auth.searchParams.get("scope") !== SCOPES.join(",") ||
           auth.searchParams.has("user_scope") ||
           auth.searchParams.get("redirect_uri") !==
@@ -456,6 +475,7 @@ export function SlackInbox({
     }
   }
   const [linked, setLinked] = useState(null);
+  const choosing = active && linked && work.data?.status === "select";
   const [code, setCode] = useState("");
   const [inbox, setInbox] = useState([]);
   const [notice, setNotice] = useState("");
@@ -483,6 +503,7 @@ export function SlackInbox({
     }
     setActivity(events?.error ? null : events?.data || []);
     setInstall(status.data);
+    work.refresh();
     setLinked(Boolean(link.data?.actor));
     setInbox(items.data);
     setNotice("");
@@ -502,6 +523,7 @@ export function SlackInbox({
         .eq("company_id", company)
         .maybeSingle();
       if (live && !error && data?.actor) {
+        work.refresh();
         setLinked(true);
         setCode("");
       }
@@ -520,6 +542,13 @@ export function SlackInbox({
     };
   }, [company, code]);
   async function connect() {
+    if (
+      linked &&
+      !confirm(
+        "Unlink Slack and stop your project checks? This also disconnects Linear.",
+      )
+    )
+      return;
     setBusy(true);
     setNotice("");
     if (linked) {
@@ -547,152 +576,167 @@ export function SlackInbox({
   }
   return (
     <>
-      <div className="connection">
-        <b>{companyName}</b>
-        {outcome && <p role="status">{outcome}</p>}
-        {linked === null ? (
-          <p>{busy ? "Checking connection…" : "Status unavailable"}</p>
-        ) : (
-          <>
-            <small className={active ? "pilotConnected" : undefined}>
-              {active
-                ? "Chief of Staff Sandbox · " + install.team
-                : install
-                  ? approved
-                    ? "Disconnect pending"
-                    : "Workspace outside this pilot"
-                  : "No workspace connected"}
-            </small>
-            {owner &&
-              (install && approved ? (
-                <button disabled={busy} onClick={() => manage("disconnect")}>
-                  {active ? "Disconnect workspace" : "Retry disconnect"}
-                </button>
-              ) : installEnabled && approved ? (
-                <button
-                  className="outline slackLaunch"
-                  disabled={busy}
-                  onClick={() => manage("start")}
-                >
-                  <Slack /> Add to Slack
-                </button>
-              ) : (
-                <p>
-                  Slack installation is available only to the approved sandbox
-                  company.
-                </p>
-              ))}
-            {owner && !install && approved && installEnabled && (
-              <p>
-                Connect Chief of Staff Sandbox for private bot messages, App
-                Home and /chief. No channel history.
-              </p>
-            )}
-            {owner && (
-              <details>
-                <summary>Company activity</summary>
-                <small>
-                  Workspace connections, access changes and invitations only.
-                  Personal links and coaching notes are private.
-                </small>
-                {activity === null ? (
-                  <p>Activity unavailable. Refresh to retry.</p>
-                ) : activity.length ? (
-                  <ol className="activity">
-                    {activity.map(({ kind, occurred_at }, i) => (
-                      <li key={i}>
-                        <span>
-                          {
-                            {
-                              connected: "Slack connected",
-                              disconnect_requested: "Disconnect requested",
-                              disconnected: "Slack disconnected",
-                              invite_issued: "Manager invite issued",
-                              invite_cancelled: "Manager invite cancelled",
-                              access_paused: "Manager access suspended",
-                              access_restored: "Manager access restored",
-                            }[kind]
-                          }
-                        </span>
-                        <time dateTime={occurred_at}>
-                          {new Date(occurred_at).toLocaleString()}
-                        </time>
-                      </li>
-                    ))}
-                  </ol>
-                ) : (
-                  <p>No recent activity.</p>
-                )}
-              </details>
-            )}
-            {!owner && !install && (
-              <p>
-                Your company owner can connect Slack when installation is
-                enabled.
-              </p>
-            )}
-            {active && (
+      {linked !== null && (
+        <SetupSteps active={active} linked={linked} source={work.data} />
+      )}
+      {choosing && (
+        <p className="projectReady" role="status">
+          {outcome || "Slack paired. Choose a Linear project."}
+        </p>
+      )}
+      {!choosing && (
+        <>
+          <div className="connection">
+            <b>{companyName}</b>
+            {outcome && <p role="status">{outcome}</p>}
+            {linked === null ? (
+              <p>{busy ? "Checking connection…" : "Status unavailable"}</p>
+            ) : (
               <>
-                <h3>
-                  {linked
-                    ? "Your Slack account is linked"
-                    : "Link your Slack account"}
-                </h3>
-                {linked ? (
+                <small className={active ? "pilotConnected" : undefined}>
+                  {active
+                    ? "Slack connected · " + install.team
+                    : install
+                      ? approved
+                        ? "Disconnect pending"
+                        : "Workspace outside this pilot"
+                      : "No workspace connected"}
+                </small>
+                {owner &&
+                  (install && approved ? (
+                    <button
+                      disabled={busy}
+                      onClick={() => manage("disconnect")}
+                    >
+                      {active ? "Disconnect workspace" : "Retry disconnect"}
+                    </button>
+                  ) : installEnabled && approved ? (
+                    <button
+                      className="outline slackLaunch"
+                      disabled={busy}
+                      onClick={() => manage("start")}
+                    >
+                      <Slack /> Add to Slack
+                    </button>
+                  ) : (
+                    <p>
+                      Slack installation is waiting for approval. When enabled,
+                      you can connect a workspace here.
+                    </p>
+                  ))}
+                {owner && !install && approved && installEnabled && (
                   <p>
-                    Open Home or type <strong>/chief</strong> to prepare a 1:1,
-                    rehearse feedback or review follow-ups. Only messages you
-                    send with <strong>save:</strong> enter this inbox.
+                    Connect your company workspace for private bot messages, App
+                    Home and /chief. No channel history.
                   </p>
-                ) : (
+                )}
+                {owner && (
+                  <details>
+                    <summary>Company activity</summary>
+                    <small>
+                      Workspace connections, access changes and invitations
+                      only. Personal links and coaching notes are private.
+                    </small>
+                    {activity === null ? (
+                      <p>Activity unavailable. Refresh to retry.</p>
+                    ) : activity.length ? (
+                      <ol className="activity">
+                        {activity.map(({ kind, occurred_at }, i) => (
+                          <li key={i}>
+                            <span>
+                              {
+                                {
+                                  connected: "Slack connected",
+                                  disconnect_requested: "Disconnect requested",
+                                  disconnected: "Slack disconnected",
+                                  invite_issued: "Manager invite issued",
+                                  invite_cancelled: "Manager invite cancelled",
+                                  access_paused: "Manager access suspended",
+                                  access_restored: "Manager access restored",
+                                }[kind]
+                              }
+                            </span>
+                            <time dateTime={occurred_at}>
+                              {new Date(occurred_at).toLocaleString()}
+                            </time>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p>No recent activity.</p>
+                    )}
+                  </details>
+                )}
+                {!owner && !install && (
                   <p>
-                    Generate a code here and send it directly to the Chief of
-                    Staff bot in Slack Messages. Use only your own code. Never
-                    post it in a channel.
+                    Your company owner can connect Slack when installation is
+                    enabled.
                   </p>
+                )}
+                {active && (
+                  <>
+                    <h3>
+                      {linked
+                        ? "Your Slack account is linked"
+                        : "Link your Slack account"}
+                    </h3>
+                    {linked ? (
+                      <p>
+                        Type <strong>/chief</strong> in Slack for 1:1 prep. Only
+                        DMs you start with <strong>save:</strong> are saved
+                        here.
+                      </p>
+                    ) : (
+                      <p>
+                        Generate a code here and send it directly to the Chief
+                        of Staff bot in Slack Messages. Use only your own code.
+                        Never post it in a channel.
+                      </p>
+                    )}
+                  </>
                 )}
               </>
             )}
-          </>
-        )}
-      </div>
-      {code && (
-        <label>
-          DM this command to the bot within 10 minutes
-          <input
-            readOnly
-            value={"link " + code}
-            onFocus={(e) => e.target.select()}
-          />
-        </label>
+          </div>
+          {code && (
+            <label>
+              DM this command to the bot within 10 minutes
+              <input
+                readOnly
+                value={"link " + code}
+                onFocus={(e) => e.target.select()}
+              />
+            </label>
+          )}
+          <div className="actions">
+            {slackUrl && (
+              <a
+                className="outline slackLaunch"
+                href={slackUrl}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <Slack /> Open in Slack
+              </a>
+            )}
+            <button disabled={busy} onClick={refresh}>
+              {busy ? "Loading…" : "Refresh"}
+            </button>
+            {active && linked !== null && (
+              <button
+                disabled={busy}
+                className={linked ? "outline" : "blue"}
+                onClick={connect}
+              >
+                {linked ? "Unlink my account" : "Generate link code"}
+              </button>
+            )}
+          </div>
+          {notice && <p role="alert">{notice}</p>}
+        </>
       )}
-      <div className="actions">
-        {slackUrl && (
-          <a
-            className="outline slackLaunch"
-            href={slackUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <Slack /> Open in Slack
-          </a>
-        )}
-        <button disabled={busy} onClick={refresh}>
-          {busy ? "Loading…" : "Refresh"}
-        </button>
-        {active && linked !== null && (
-          <button
-            disabled={busy}
-            className={linked ? "outline" : "blue"}
-            onClick={connect}
-          >
-            {linked ? "Unlink my account" : "Generate link code"}
-          </button>
-        )}
-      </div>
-      {notice && <p role="alert">{notice}</p>}
-      {linked && !inbox.length && !notice && (
-        <p className="empty">No saved updates yet.</p>
+      {active && linked && (
+        <WorkTool work={work} inbox={coaching} close={close} />
       )}
       {inbox.length > 0 && (
         <>

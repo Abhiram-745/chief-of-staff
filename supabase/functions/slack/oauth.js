@@ -1,4 +1,4 @@
-import { SCOPES as scopes, uuid } from "../_shared/pilot.js";
+import { SCOPES as scopes, teamId, uuid } from "../_shared/pilot.js";
 const encoder = new TextEncoder();
 const base64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const decode = (value) => Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
@@ -22,7 +22,7 @@ function parameters(iv, company, team) {
     additionalData: encoder.encode(company + ":" + team),
   };
 }
-async function seal(key, company, team, token) {
+export async function seal(key, company, team, token) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt(
     parameters(iv, company, team),
@@ -45,7 +45,7 @@ async function digest(state) {
   return base64(await crypto.subtle.digest("SHA-256", encoder.encode(state)));
 }
 
-export function callback(request, config) {
+export function callback(request, config, provider = "slack") {
   if (!config.origin || !config.enabled) return failure(503);
   const params = new URL(request.url).searchParams;
   const state = params.get("state") || "";
@@ -65,7 +65,10 @@ export function callback(request, config) {
       Location:
         config.origin +
         "/#" +
-        new URLSearchParams({ slack_state: state, slack_code: code }),
+        new URLSearchParams({
+          [provider + "_state"]: state,
+          [provider + "_code"]: code,
+        }),
       "Referrer-Policy": "no-referrer",
       "Cache-Control": "no-store",
     },
@@ -115,7 +118,7 @@ export async function admin(request, config, services) {
         services.rpc("pilot_install", { actor, target, action, ...values });
       if (action === "disconnect") {
         const installation = await manage("disconnect");
-        if (!installation || installation.team !== config.team)
+        if (!installation || !teamId.test(installation.team))
           return failure(403);
         const token = await unseal(config.key, installation);
         const response = await services.slack("auth.revoke", {}, token);
@@ -136,19 +139,18 @@ export async function admin(request, config, services) {
         !config.clientSecret ||
         !config.secret ||
         !config.app ||
-        !config.team ||
         !config.key
       )
         return failure(503);
       await tokenKey(config.key);
       if (action === "start") {
         const state = crypto.randomUUID();
-        if (!(await manage("start", { nonce: await digest(state) })))
-          return failure(403);
+        const permitted = await manage("start", { nonce: await digest(state) });
+        if (!teamId.test(permitted)) return failure(403);
         const query = new URLSearchParams({
           client_id: config.clientId,
           scope: scopes.join(","),
-          team: config.team,
+          team: permitted,
           redirect_uri: config.callback,
           state,
         });
@@ -162,7 +164,8 @@ export async function admin(request, config, services) {
       )
         return failure(400);
       const nonce = await digest(state);
-      if (!(await manage("consume", { nonce }))) return failure(403);
+      const permitted = await manage("consume", { nonce });
+      if (!teamId.test(permitted)) return failure(403);
       if (!code) return json({ cancelled: true });
       const grant = await services.slack("oauth.v2.access", {
         client_id: config.clientId,
@@ -177,7 +180,7 @@ export async function admin(request, config, services) {
       if (
         !grant.ok ||
         grant.app_id !== config.app ||
-        team !== config.team ||
+        team !== permitted ||
         grant.is_enterprise_install ||
         !/^U[A-Z0-9]+$/.test(grant.bot_user_id || "") ||
         grant.token_type !== "bot" ||

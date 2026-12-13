@@ -13,7 +13,16 @@ import { installWaveInteractions } from "./waveInteractions.js";
 import { plusDays } from "./routines.js";
 import { QuietInbox } from "./Routines.jsx";
 
-function Composer({ people, openTasks, today, show, prep, next, label, time }) {
+export function Composer({
+  people,
+  openTasks,
+  today,
+  show,
+  prep,
+  next,
+  label,
+  time,
+}) {
   const [input, setInput] = useState("");
   const [mode, setMode] = useState("");
   const [query, setQuery] = useState("");

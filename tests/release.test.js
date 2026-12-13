@@ -25,6 +25,10 @@ test("release rejects a missing, private or wrong-project configuration", () => 
   assert.equal(build(london, "sb_publishable_fixture", preview), 0);
   for (const wrong of [
     { VERCEL_ENV: "production" },
+    { VERCEL_ENV: "production", VITE_SLACK_OAUTH_ENABLED: "false" },
+    { VERCEL_ORG_ID: "unrelated" },
+    { VERCEL_PROJECT_ID: "unrelated" },
+    { VITE_LINEAR_CLIENT_ID: "private" },
     { VITE_SLACK_APP_ID: "AOTHER" },
     { VITE_OPENAI_KEY: "bad" },
     { VITE_SLACK_CLIENT_SECRET: "bad" },

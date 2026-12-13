@@ -8,7 +8,7 @@ export async function fixtureDatabase() {
 export async function migrateFixture(db) {
   await db.exec(`create role anon; create role authenticated; create role service_role bypassrls;
  create schema auth;
- create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
+ create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz,raw_app_meta_data jsonb);
  create function auth.uid() returns uuid language sql as 'select current_setting(''request.jwt.claim.sub'')::uuid';
  create table auth.sessions(id uuid,user_id uuid,not_after timestamptz);
  create table auth.mfa_factors(user_id uuid,status text);

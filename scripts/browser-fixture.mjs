@@ -31,25 +31,25 @@ for (const name of readdirSync("public", { recursive: true }).filter((path) =>
   assets.set("/" + name, readFileSync("public/" + name));
 }
 function serve(route, path) {
-  const body = assets.get(path === "/" ? "/index.html" : path);
+  const app = ["/", "/demo", "/tools/coaching"].includes(path);
+  const body = assets.get(app ? "/index.html" : path);
   if (!body) return route.fulfill({ status: 404 });
   return route.fulfill({
     headers,
     body: typeof body === "string" ? body : Buffer.from(body),
-    contentType:
-      path === "/"
-        ? "text/html"
-        : path.endsWith(".css")
-          ? "text/css"
-          : path.endsWith(".js")
-            ? "application/javascript"
-            : path.endsWith(".svg")
-              ? "image/svg+xml"
-              : path.endsWith(".webp")
-                ? "image/webp"
-                : path.endsWith(".jpg")
-                  ? "image/jpeg"
-                  : "font/woff2",
+    contentType: app
+      ? "text/html"
+      : path.endsWith(".css")
+        ? "text/css"
+        : path.endsWith(".js")
+          ? "application/javascript"
+          : path.endsWith(".svg")
+            ? "image/svg+xml"
+            : path.endsWith(".webp")
+              ? "image/webp"
+              : path.endsWith(".jpg")
+                ? "image/jpeg"
+                : "font/woff2",
   });
 }
 

@@ -120,7 +120,8 @@ test("missing, denied, rate limited, timed out and exhausted calls produce label
     const result = await prepare(options);
     assert.equal(result.source, "demo");
     assert.ok(
-      result.label.includes("Demo fallback") && result.label.includes(reason),
+      result.label.includes("Playbook fallback") &&
+        result.label.includes(reason),
     );
     assert.ok(!JSON.stringify(result).includes(key));
     assert.match(result.suggestion.opening, /Arrange a design review/);
@@ -257,7 +258,7 @@ test("only the signed-in pilot owner can compare fixed fictional cases and the c
       "gpt-5.4",
     );
   const fallback = await (await invoke(f.manager, params)).json();
-  assert.match(fallback.label, /Demo fallback · usage limit/);
+  assert.match(fallback.label, /Playbook fallback · usage limit/);
   assert.equal(f.prompts.length, 8);
   await f.as(
     null,

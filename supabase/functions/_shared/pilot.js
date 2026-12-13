@@ -1,6 +1,6 @@
 // Public identifiers, never credentials. A second company gate lives in Postgres.
 export const PROJECT = "https://yqbpriwuamhopfjpanst.supabase.co";
-export const TEAM = "T0CS2LJ77RS";
+export const teamId = /^T[A-Z0-9]{1,31}$/;
 export const APP = "A0CRZ0Z6BC6";
 export const SCOPES = ["commands", "chat:write", "im:history"];
 export const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
