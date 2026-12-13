@@ -191,7 +191,7 @@ try {
       await button("Add to Slack").waitFor();
       await capture("owner");
       await click("Add to Slack");
-      await page.getByText(/Workspace connected\. Link/).waitFor();
+      await page.getByText(/Workspace connected\./).waitFor();
       await button("Disconnect workspace").waitFor();
       assert.equal(new URL(page.url()).hash, "");
       assert.equal(
@@ -227,7 +227,7 @@ try {
     async ({ page, click, button, capture }) => {
       await click("Toggle navigation");
       await click("Connections");
-      await page.getByText("Connect my account", { exact: true }).waitFor();
+      await page.getByText("Message the bot in Slack", { exact: true }).waitFor();
       assert.equal(await button("Disconnect workspace").count(), 0);
       assert.equal(await page.locator(".pilotCompare").count(), 0);
       const launch = new URL(

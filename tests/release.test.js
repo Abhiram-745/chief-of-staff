@@ -76,6 +76,7 @@ test("Slack manifest limits consent to Composio and signed callbacks to London",
         "users:read",
         "users:read.email",
       ],
+      user: ["emoji:read"],
     },
     redirect_urls: ["https://backend.composio.dev/api/v1/auth-apps/add"],
   });
@@ -118,6 +119,12 @@ test("the protected build strips verified Vercel ID mirrors and names stale sett
       encoding: "utf8",
     });
   assert.equal(check().status, 0);
+  assert.equal(
+    check({
+      VITE_VERCEL_OBSERVABILITY_CLIENT_CONFIG: '{"dsn":"fixture"}',
+    }).status,
+    0,
+  );
   for (const name of [
     "VITE_VERCEL_PROJECT_ID",
     "VITE_VERCEL_DEPLOYMENT_ID",

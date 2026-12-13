@@ -2,8 +2,6 @@ import { seal, unseal } from "./oauth.js";
 import { menu } from "./views.js";
 import { publishHome } from "./interactions.js";
 import { drain } from "../_shared/queue.js";
-import { uuid } from "../_shared/pilot.js";
-
 export const prompts = [
   "Prep my next 1:1",
   "Rehearse tough feedback",
@@ -233,14 +231,6 @@ async function stream(s, job, input, { check, begin }) {
 }
 
 export function agentQueue(config, rpc, waitUntil, route) {
-  const pair = (team, actor, operation, challenge, verified_email = null) =>
-    rpc("agent_pair", {
-      workspace: team,
-      sender: actor,
-      operation,
-      challenge,
-      verified_email,
-    });
   async function run(job, guard) {
     const { actor, channel, team, thread, receipt, encrypted } = job.data;
     const s = await route(team, actor, null);
@@ -273,48 +263,11 @@ export function agentQueue(config, rpc, waitUntil, route) {
         unfurl_media: false,
       });
     };
-    if (job.kind === "pair") {
-      if (s.link || !uuid.test(input)) return false;
-      const { user } = await s.call("users.info", { user: actor });
-      const verified =
-        user?.id === actor &&
-        user.team_id === team &&
-        !user.deleted &&
-        !user.is_bot &&
-        !user.is_restricted &&
-        !user.is_ultra_restricted &&
-        user.is_email_confirmed === true;
-      const ok =
-        verified &&
-        typeof user.profile?.email === "string" &&
-        (await pair(team, actor, "redeem", input, user.profile.email));
-      return post([
-        section(
-          ok
-            ? "Linked. Use /chief to prepare your next 1:1 or check work."
-            : "I couldn’t verify this link. Check that both accounts use the same verified work email and open Messages again.",
-        ),
-      ]);
-    }
     if (!s.link) {
-      const challenge = crypto.randomUUID();
-      if (!(await pair(team, actor, "issue", challenge))) return false;
       return post([
         section(
-          "Welcome to Performance OS. Connect your own account using your verified Slack work email. This button expires in five minutes.",
+          "I can only coach full members of this connected workspace. Bots, guests and people outside the workspace stay out.",
         ),
-        {
-          type: "actions",
-          elements: [
-            {
-              type: "button",
-              style: "primary",
-              action_id: "agent_pair",
-              value: challenge,
-              text: text("Connect my account"),
-            },
-          ],
-        },
       ]);
     }
     if (job.kind === "save") {
@@ -346,26 +299,10 @@ export function agentQueue(config, rpc, waitUntil, route) {
         }))
       )
         return;
-      const url = await s.calendarLink();
       return post([
         section(
-          "Welcome. Choose a prompt above or use /chief for private coaching. Only a “save:” message is copied to Connections. Nothing is sent to your team.",
+          "Welcome. Choose a prompt above or use /chief for prep, rehearsal, what is slipping, and 1:1 notes. Only a “save:” message is copied. Nothing is sent to your team.",
         ),
-        ...(url
-          ? [
-              {
-                type: "actions",
-                elements: [
-                  {
-                    type: "button",
-                    action_id: "dashboard",
-                    text: text("Connect Google Calendar"),
-                    url,
-                  },
-                ],
-              },
-            ]
-          : []),
       ]);
     }
     const home = await s.read("home");
@@ -380,6 +317,7 @@ export function agentQueue(config, rpc, waitUntil, route) {
   const tick = () => drain(rpc, "slack", run);
   async function enqueue(team, actor, receipt, action) {
     if (!action) return;
+    if (actor && action.kind !== "metadata") await route(team, actor, null);
     const { kind, input, ...details } = action;
     if (input)
       details.encrypted = await seal(

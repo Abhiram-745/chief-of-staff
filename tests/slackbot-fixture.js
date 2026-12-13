@@ -15,7 +15,7 @@ export function slackbotFixture(config, team, edge, provider, calls) {
     credentials: {
       client_id: config.SLACK_CLIENT_ID,
       scopes: SCOPES.join(","),
-      user_scopes: "",
+      user_scopes: "emoji:read",
       oauth_redirect_uri: "https://backend.composio.dev/api/v1/auth-apps/add",
     },
   };
@@ -27,7 +27,7 @@ export function slackbotFixture(config, team, edge, provider, calls) {
     is_disabled: false,
     experimental: { account_type: "PRIVATE" },
     requested_scopes: SCOPES.slice(),
-    requested_user_scopes: [],
+    requested_user_scopes: ["emoji:read"],
   };
   const bot = {
     auth,
@@ -37,6 +37,7 @@ export function slackbotFixture(config, team, edge, provider, calls) {
     links: 0,
     revocations: 0,
     proxyCalls: [],
+    identityOverride: {},
     identity: {
       ok: true,
       app_id: APP,
@@ -142,15 +143,26 @@ export function slackbotFixture(config, team, edge, provider, calls) {
       assert.equal(body.user_id, account.user_id);
       assert.equal(body.connected_account_id, account.id);
       assert.equal(body.method, "POST");
-      assert.deepEqual(Object.keys(body).sort(), [
-        "body",
-        "connected_account_id",
-        "endpoint",
-        "method",
-        "user_id",
-      ]);
       const base = "https://slack.com/api/";
       const method = body.endpoint.slice(base.length);
+      // users.* only read query parameters on Slack's side, never a JSON body.
+      const query = ["users.info", "users.list"].includes(method);
+      assert.deepEqual(
+        Object.keys(body).sort(),
+        query
+          ? ["connected_account_id", "endpoint", "method", "parameters", "user_id"]
+          : ["body", "connected_account_id", "endpoint", "method", "user_id"],
+      );
+      if (query) {
+        assert.ok(
+          body.parameters.every(
+            (p) => p.type === "query" && typeof p.value === "string",
+          ),
+        );
+        body.body = Object.fromEntries(
+          body.parameters.map((p) => [p.name, p.value]),
+        );
+      }
       assert.equal(body.endpoint, base + method);
       assert.ok(
         [

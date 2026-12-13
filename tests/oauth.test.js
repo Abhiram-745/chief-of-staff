@@ -226,6 +226,38 @@ test("A denied, wrong-identity, mismatched or expired broker callback never inst
   assert.equal(f.calls.length, 0);
   await f.flush();
 });
+test("Only the single harmless emoji:read user scope is accepted, anything else is refused", async (t) => {
+  const f = await setup(t);
+  const { bot, owner, dashboard } = f;
+  const auth = bot.auth;
+  const status = async () =>
+    (await dashboard(owner, { action: "status" })).json();
+  for (const user_scopes of [["emoji:read"], "emoji:read"]) {
+    bot.configs = [
+      { ...auth, credentials: { ...auth.credentials, user_scopes } },
+    ];
+    const result = await status();
+    assert.equal(result.enabled, true, JSON.stringify(user_scopes));
+  }
+  for (const user_scopes of [
+    ["none"],
+    "none",
+    [],
+    "",
+    undefined,
+    ["emoji:read", "channels:history"],
+    ["channels:history"],
+    "emoji:read,users:read",
+    ["Emoji:read"],
+  ]) {
+    bot.configs = [
+      { ...auth, credentials: { ...auth.credentials, user_scopes } },
+    ];
+    const result = await status();
+    assert.equal(result.enabled, false, JSON.stringify(user_scopes));
+  }
+  await f.flush();
+});
 test("A granted user scope, absent scope snapshot, wider bot scope or different app is refused at activation", async (t) => {
   const f = await setup(t);
   const { bot, owner, dashboard, target } = f;

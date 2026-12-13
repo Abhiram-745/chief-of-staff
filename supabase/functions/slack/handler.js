@@ -240,9 +240,8 @@ export function slackHandler(config, backend) {
         ).join("");
         if (
           !(await backend.enqueue(team, actor, id, {
-            kind: "pair",
+            kind: "menu",
             channel: payload.channel.id,
-            input: button.value,
           }))
         )
           return denied();

@@ -110,12 +110,11 @@ const choice = (kind) =>
     rehearse: "Rehearse feedback",
     notes: "Record outcome",
   })[kind];
-const setup = (origin) => [
-  header("Connect your account"),
+const setup = () => [
+  header("Performance OS"),
   section(
-    "Open the Messages tab in this app and choose Connect my account. Use the same verified work email in Slack and your company account.",
+    "I coach full members of a workspace where this app is installed. Message me in Slack to start. No email sign-up is required.",
   ),
-  actions(dashboard(origin)),
 ];
 function nextStep(data) {
   if (!data) return {};

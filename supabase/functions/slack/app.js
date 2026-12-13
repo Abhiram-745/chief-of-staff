@@ -299,8 +299,63 @@ export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
   // No work-provider URLs or adapters can be supplied by a deployed request.
   // The isolated historical regression suite injects its own transport.
   const offline = offlineSource?.(env, services, request, waitUntil, deliver);
-  const route = async (workspace, sender, receipt) =>
-    session(await rpc("pilot_route", { workspace, sender, receipt }), sender);
+  const route = async (workspace, sender, receipt) => {
+    const load = async (claim) =>
+      session(
+        await rpc("pilot_route", {
+          workspace,
+          sender,
+          receipt: claim ? receipt : null,
+        }),
+        sender,
+      );
+    let s = await load(false);
+    // Membership in the installed workspace is the credential. users.info is
+    // limited to the signed actor. A confirmed email can link an existing
+    // member of this company; it is never required and never used as a login.
+    if (s && !s.duplicate && !s.link && /^U[A-Z0-9]{1,31}$/.test(sender || "")) {
+      try {
+        const info = await s.call("users.info", { user: sender });
+        const member = info?.user;
+        if (
+          member?.id === sender &&
+          member.team_id === workspace &&
+          member.deleted !== true &&
+          member.is_bot !== true &&
+          member.is_restricted !== true &&
+          member.is_ultra_restricted !== true &&
+          member.is_stranger !== true
+        ) {
+          const raw =
+            member.profile?.real_name ||
+            member.real_name ||
+            member.profile?.display_name ||
+            "Manager";
+          const display_name =
+            String(raw)
+              .replace(/[\u0000-\u001f]/g, " ")
+              .replace(/\s+/g, " ")
+              .trim()
+              .slice(0, 100) || "Manager";
+          await rpc("agent_provision", {
+            workspace,
+            sender,
+            display_name,
+            verified_email:
+              member.is_email_confirmed === true &&
+              typeof member.profile?.email === "string"
+                ? member.profile.email
+                : null,
+          });
+        }
+      } catch (e) {
+        if (!e?.rejected) throw e;
+      }
+      s = await load(false);
+    }
+    if (receipt) s = await load(true);
+    return s;
+  };
   const agents = agentQueue(config, rpc, waitUntil, route);
   const handler = slackHandler(config, {
     enqueue: agents.enqueue,

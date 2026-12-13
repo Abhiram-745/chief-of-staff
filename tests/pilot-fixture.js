@@ -304,10 +304,12 @@ export async function pilotFixture(database, provider = {}) {
       actions: [{ action_id: "agent_pair", value: code }],
     });
   const pair = async (actor = user) => {
-    const code = await offer(actor);
-    assert.equal((await redeem(code, actor)).status, 200);
-    assert.match(JSON.stringify(calls.at(-1)), /Linked\./);
-    return code;
+    await dm("hello", undefined, actor);
+    assert.match(JSON.stringify(calls.at(-1)), /Rehearse feedback/);
+    assert.doesNotMatch(
+      JSON.stringify(calls.at(-1)),
+      /Connect my account|verified Slack work email/,
+    );
   };
   const slash = (text, actor = user) =>
     signed({

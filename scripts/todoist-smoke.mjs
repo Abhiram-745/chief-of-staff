@@ -39,14 +39,14 @@ try {
     await button("Add to Slack").waitFor();
     await capture("task-install");
     await click("Add to Slack");
-    await page.getByText(/Workspace connected\. Link/).waitFor();
+    await page.getByText(/Workspace connected\./).waitFor();
     await button("Disconnect workspace").waitFor();
     assert.equal(await button("Connect Todoist").count(), 0);
     assert.equal(new URL(page.url()).hash, "");
   });
   await visit(manager, 360, null, async ({ page, click, button, capture }) => {
     await click("Continue setup");
-    await page.getByText("Connect my account", { exact: true }).waitFor();
+    await page.getByText("Message the bot in Slack", { exact: true }).waitFor();
     await capture("task-pair");
     await f.pair();
     await update(page);

@@ -26,7 +26,15 @@ const exactScopes = (raw, want) => {
     want.every((x) => list.includes(x))
   );
 };
+// Composio will not store an empty user-scope list for a custom Slackbot
+// config: it fills in broad defaults, or keeps a literal placeholder that
+// Slack rejects ("Invalid permissions requested"). So the app requests exactly
+// one harmless user scope. emoji:read only lists the workspace's custom emoji.
+// No other user scope is ever accepted.
+const USER_SCOPES = ["emoji:read"];
 const noUserScopes = (value) => value == null || exactScopes(value, []);
+const userScopesFor = (toolkit, value) =>
+  toolkit === "slackbot" ? exactScopes(value, USER_SCOPES) : noUserScopes(value);
 const allowedMethods = new Set([
   "auth.test",
   "assistant.threads.setSuggestedPrompts",
@@ -42,6 +50,7 @@ const allowedMethods = new Set([
   "chat.postMessage",
   "chat.update",
 ]);
+const queryMethods = new Set(["users.info", "users.list"]);
 const failure = (reason = "stale", delay = 0) =>
   Object.assign(Error("Provider unavailable"), { reason, delay });
 
@@ -175,7 +184,7 @@ function readConfig(c, toolkit, clientId) {
     c.auth_scheme !== "OAUTH2" ||
     c.status !== "ENABLED" ||
     c.proxy_config != null ||
-    !noUserScopes(creds?.user_scopes)
+    !userScopesFor(toolkit, creds?.user_scopes)
   )
     return null;
   if (toolkit === "slackbot") {
@@ -186,7 +195,7 @@ function readConfig(c, toolkit, clientId) {
       (creds.oauth_redirect_uri &&
         creds.oauth_redirect_uri !== slackRedirect) ||
       !exactScopes(creds.scopes, SCOPES) ||
-      !exactScopes(creds.user_scopes, [])
+      !exactScopes(creds.user_scopes, USER_SCOPES)
     )
       return null;
   } else if (Object.hasOwn(profiles, toolkit)) {
@@ -407,7 +416,7 @@ export function composio(env, request, toolkit = "todoist") {
       detail.is_disabled !== false ||
       detail.auth_config.is_disabled !== false ||
       !exactScopes(detail.requested_scopes, scopes) ||
-      !noUserScopes(detail.requested_user_scopes) ||
+      !userScopesFor(toolkit, detail.requested_user_scopes) ||
       (work && (!configured(env, toolkit) || !pinned)) ||
       (pinned && pinned !== ref.config)
     )
@@ -501,7 +510,17 @@ export function composio(env, request, toolkit = "todoist") {
           user_id: ref.user,
           endpoint: "https://slack.com/api/" + method,
           method: "POST",
-          body,
+          // Slack's users.* read methods ignore a JSON body and answer
+          // user_not_found. They only read query parameters.
+          ...(queryMethods.has(method)
+            ? {
+                parameters: Object.entries(body).map(([name, value]) => ({
+                  name,
+                  value: String(value),
+                  type: "query",
+                })),
+              }
+            : { body }),
         },
         "POST",
         false,
