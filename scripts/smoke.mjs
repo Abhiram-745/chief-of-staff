@@ -228,6 +228,10 @@ try {
                 { kind: "connected", occurred_at: new Date().toISOString() },
               ]);
             break;
+          case "/functions/v1/slack/todoist":
+            if (installed && request.postDataJSON().action === "status")
+              return reply({ enabled: false, reason: "read_only_config_required" });
+            break;
           case "/functions/v1/slack/admin":
             if (owner && !installed && request.postDataJSON().action === "status")
               return reply({ enabled: true, team: "TFIXTURE", reason: "ready" });
@@ -264,7 +268,7 @@ try {
           }
         }
       }
-      errors.push("Unexpected request");
+      errors.push("Unexpected request " + new URL(request.url()).pathname);
       return route.abort();
     });
     await page.addInitScript(() =>
