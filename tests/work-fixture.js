@@ -107,7 +107,7 @@ export async function workFixture(db) {
         return;
       if (
         call.method === "chat.postMessage" &&
-        call.text.startsWith("Chief of Staff · Private coaching")
+        call.text.endsWith(" · Private coaching")
       )
         return;
       provider.posts.push(call);

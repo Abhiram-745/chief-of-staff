@@ -46,10 +46,9 @@ try {
   });
   await visit(manager, 360, null, async ({ page, click, button, capture }) => {
     await click("Continue setup");
-    await button("Generate link code").waitFor();
+    await page.getByText("Connect my account", { exact: true }).waitFor();
     await capture("task-pair");
-    await click("Generate link code");
-    await f.dm(await page.getByLabel(/DM this command/).inputValue());
+    await f.pair();
     await update(page);
     await button("Connect Todoist").waitFor();
     assert.equal(await button("Disconnect workspace").count(), 0);

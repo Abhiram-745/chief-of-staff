@@ -73,7 +73,7 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
   );
   await f.install();
   await slash("prep");
-  assert.match(JSON.stringify(view()), /Generate link code/);
+  assert.match(JSON.stringify(view()), /Connect my account/);
   assert.doesNotMatch(JSON.stringify(view()), /Maya|hand-off/);
   const code = await pair();
   await dm("link " + code, "EvWrongSender", "USTRANGER");

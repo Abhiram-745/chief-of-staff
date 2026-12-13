@@ -406,8 +406,7 @@ test("no send through web, stale approval, unpaired recipient or inconclusive st
     }),
     false,
   );
-  const code = await rpc(owner, "start_slack_link", { target });
-  await f.dm("link " + code, undefined, "UPAIRED");
+  await f.pair("UPAIRED");
   // Test-only environment. The HTTP transport is intercepted and cannot reach Slack.
   const link = await f.one(
     null,
@@ -518,12 +517,7 @@ test("signed staff-send fixture pins the recipient and exact wording through edi
   const { owner, rpc, target, provider } = f;
   await f.link();
   await f.choose();
-  const link = async () =>
-    f.dm(
-      "link " + (await rpc(owner, "start_slack_link", { target })),
-      undefined,
-      "UPAIRED",
-    );
+  const link = async () => f.pair("UPAIRED");
   await link();
   const current = async () => (await f.today()).items[0];
   await f.action("review", await current());

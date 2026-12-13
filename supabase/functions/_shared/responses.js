@@ -12,11 +12,27 @@ const instructions = {
   draft:
     "Extract only one agreed action from the supplied notes. Do not carry over unrelated private context. Use Me for the manager, Report for their direct report, Unknown if unclear. Use an ISO calendar date only if grounded in the notes, otherwise an empty string. Leave the action empty if there are several possible commitments or none. Explain what the manager still needs to confirm.",
 };
+instructions.brief =
+  instructions.prep +
+  " Use only the supplied playbook and confirmed facts. Frame anything unresolved as a question.";
+instructions.capture_extract = instructions.draft;
+instructions.signal_explain =
+  "Suggest one open coaching question about the supplied work signal and a check-in. Do not repeat or infer causes or make factual claims.";
+instructions.feedback_draft =
+  "Draft a short, private first-person opening about the observation and one open question. No implied intent, comparison or diagnosis.";
+instructions.digest =
+  "Suggest a next step and a question for the supplied aggregate. No names, employee details, predictions or new figures.";
 const fields = {
   prep: { topic: 180, opening: 460, question: 240 },
   rehearse: { reply: 360, tip: 320, retry: 360 },
   draft: { action: 500, owner: 7, date: 10, check: 240 },
 };
+fields.brief = fields.prep;
+fields.capture_extract = fields.draft;
+fields.signal_explain = { question: 240, next: 240 };
+fields.feedback_draft = { opening: 360, question: 240 };
+fields.digest = { question: 240, next: 240 };
+const extraction = (kind) => kind === "draft" || kind === "capture_extract";
 const owners = ["Me", "Report", "Unknown"];
 function formatFor(kind) {
   const keys = Object.keys(fields[kind]);
@@ -75,6 +91,7 @@ function parse(data, kind, model) {
       typeof s !== "string" ||
       s.length > max ||
       (!s.trim() && !["date", "action"].includes(key)) ||
+      unsafe(s) ||
       /[\u0000-\u0008\u000b-\u001f]|<[@!#]|https?:\/\/|@(here|channel|everyone)\b|\b(?:rank|score|rate|fire|terminate) (?:this |the )?(?:employee|report|person|teammate)|\b(?:employee|performance) (?:rating|score)|\b\d+\s*\/\s*10\b/i.test(
         s,
       )
@@ -89,22 +106,27 @@ function parse(data, kind, model) {
     value[key] = s.trim();
   }
   if (
-    kind === "draft" &&
+    extraction(kind) &&
     (!owners.includes(value.owner) || (value.date && !day(value.date)))
   )
     throw Error();
-  if (kind === "prep" && !value.question.endsWith("?")) throw Error();
+  if (fields[kind].question && !value.question.endsWith("?")) throw Error();
   return value;
 }
 
 // Limit the evidence to this one conversation. Names are for local display.
 // Notes-to-action needs no saved context, and no role-play uses previous notes.
 function project(kind, context, input) {
-  if (kind === "draft") return { today: context.today, notes: input };
+  if (extraction(kind)) return { today: context.today, notes: input };
+  if (kind === "digest") return { summary: clean(context.summary, 350) };
   return {
+    ...(context.skill && { skill: clean(context.skill, 600) }),
+    ...(["brief", "feedback_draft", "rehearse"].includes(kind) &&
+      context.memory && { confirmed: clean(context.memory, 320) }),
+    ...(kind === "feedback_draft" && { observation: input }),
     goal: clean(context.goal, 400),
     update: clean(context.update, 500),
-    prior: context.commitments
+    prior: (context.commitments || [])
       .slice(0, 3)
       .map(({ text, owner, date, done }) => ({
         text: clean(text, 240),
@@ -114,6 +136,41 @@ function project(kind, context, input) {
       })),
     ...(kind === "rehearse" && { opening: input }),
   };
+}
+
+// Treat model text, embedded observations and pasted notes as untrusted.
+function unsafe(text) {
+  return /[\u200B-\u200F\u202A-\u202E\u2066-\u2069]|<[@!#]|(?:[a-z]+:\/\/|www\.|(?:[a-z0-9-]+\.)+[a-z]{2,}\b|mailto:)|@(channel|everyone|here)\b|\b(fire|fired|firing|terminate|termination|dismiss them|rank(?:s|ed|ings?)?|scor(?:es?|ed|ing)|rat(?:es?|ed|ings?)|percentile|out of (?:5|10))\b|\b\d+\s*\/\s*(?:5|10)\b/iu.test(
+    text.normalize("NFKC"),
+  );
+}
+function local(kind, context, input, technique) {
+  const method = playbook[technique];
+  const plain = (s) => (typeof s === "string" && !unsafe(s) ? s : "");
+  if (kind === "digest" || kind === "signal_explain")
+    return { question: method.question, next: method.next };
+  const c = {
+    ...context,
+    goal: plain(context.goal),
+    commitments: (context.commitments || []).filter((x) => plain(x.text)),
+  };
+  const t = template(
+    extraction(kind)
+      ? "draft"
+      : kind === "brief" || kind === "feedback_draft"
+        ? "prep"
+        : kind,
+    c,
+    plain(input),
+    technique,
+  );
+  if (kind === "feedback_draft")
+    return {
+      opening:
+        "Could we talk about what happened and compare what we expected?",
+      question: method.question,
+    };
+  return t;
 }
 
 export async function coach(
@@ -126,7 +183,8 @@ export async function coach(
     typeof deeper !== "boolean" ||
     typeof input !== "string" ||
     input.length > 1200 ||
-    (kind !== "prep" && !input.trim()) ||
+    ((extraction(kind) || kind === "rehearse" || kind === "feedback_draft") &&
+      !input.trim()) ||
     !day(context.today)
   )
     throw Error("Invalid coaching request");
@@ -134,7 +192,7 @@ export async function coach(
   const fallback = (reason) => ({
     source: "demo",
     label: "Playbook fallback · " + reason,
-    suggestion: template(kind, context, input, technique),
+    suggestion: local(kind, context, input, technique),
   });
   if (!key) return fallback("AI key unavailable");
   try {

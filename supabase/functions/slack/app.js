@@ -1,3 +1,4 @@
+import { agentQueue } from "./agent.js";
 import { todoistIntegration } from "./todoist.js";
 import { composio } from "./composio.js";
 import { deliverCard } from "./card.js";
@@ -206,7 +207,15 @@ export function createApp(env, waitUntil, request = fetch, offlineSource) {
             !/^D[A-Z0-9]{1,31}$/.test(body.channel)) ||
           (method === "chat.update" &&
             !/^D[A-Z0-9]{1,31}$/.test(body.channel)) ||
-          (method === "views.publish" && body.user_id !== actor)
+          (method === "views.publish" && body.user_id !== actor) ||
+          (method === "users.info" &&
+            (body.user !== actor || Object.keys(body).length !== 1)) ||
+          (method === "users.list" &&
+            (body.limit !== 1 || Object.keys(body).length !== 1)) ||
+          (method.endsWith("Stream") &&
+            !/^D[A-Z0-9]{1,31}$/.test(body.channel)) ||
+          ((method.startsWith("agents.") || method.startsWith("assistant.")) &&
+            !/^D[A-Z0-9]{1,31}$/.test(body.channel_id))
         )
           throw Error("Private destination required");
         const ref = await (access ??= checked());
@@ -273,10 +282,13 @@ export function createApp(env, waitUntil, request = fetch, offlineSource) {
   // No work-provider URLs or adapters can be supplied by a deployed request.
   // The isolated historical regression suite injects its own transport.
   const offline = offlineSource?.(env, services, request, waitUntil, deliver);
+  const route = async (workspace, sender, receipt) =>
+    session(await rpc("pilot_route", { workspace, sender, receipt }), sender);
+  const agents = agentQueue(config, rpc, waitUntil, route);
   const handler = slackHandler(config, {
+    enqueue: agents.enqueue,
     revoke: (args) => rpc("retire_install", { ...args, expected: null }),
-    route: async (workspace, sender, receipt) =>
-      session(await rpc("pilot_route", { workspace, sender, receipt }), sender),
+    route,
   });
   async function assist(
     who,
@@ -413,6 +425,10 @@ export function createApp(env, waitUntil, request = fetch, offlineSource) {
       if (path === "/slack/admin") return await admin(req, config, services);
       if (!config.enabled || !config.key || !config.secret)
         return unavailable();
+      if (path === "/slack/drain" && req.method === "POST") {
+        if (!(await operator(req.headers))) return unavailable(403);
+        return result({ processed: await agents.tick() });
+      }
       if (path === "/slack/home-sync") return await refresh(req);
       if (path !== "/slack" && path !== "/slack/") return unavailable(404);
       return await handler(req);

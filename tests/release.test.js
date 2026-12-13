@@ -66,7 +66,17 @@ test("Slack manifest limits consent to Composio and signed callbacks to London",
   const manifest = JSON.parse(readFileSync("slack-manifest.json", "utf8"));
   const edge = london + "/functions/v1/slack";
   assert.deepEqual(manifest.oauth_config, {
-    scopes: { bot: ["commands", "chat:write", "im:history"] },
+    scopes: {
+      bot: [
+        "commands",
+        "chat:write",
+        "im:history",
+        "assistant:write",
+        "im:write",
+        "users:read",
+        "users:read.email",
+      ],
+    },
     redirect_urls: ["https://backend.composio.dev/api/v1/auth-apps/add"],
   });
   assert.equal(manifest.settings.event_subscriptions.request_url, edge);
@@ -81,6 +91,9 @@ test("Slack manifest limits consent to Composio and signed callbacks to London",
     "message.im",
     "app_uninstalled",
     "tokens_revoked",
+    "app_context_changed",
+    "agent_session_stopped",
+    "agent_session_title_changed",
   ]);
 });
 

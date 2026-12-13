@@ -232,7 +232,7 @@ export async function pilotFixture(database, provider = {}) {
     assert.ok(record.sealed && !record.sealed.includes(bot.account.id));
     return finish.state;
   };
-  const signed = async (payload) => {
+  const signed = async (payload, wait = true) => {
     const json = payload.type === "event_callback";
     const body = json
       ? JSON.stringify(payload)
@@ -256,7 +256,7 @@ export async function pilotFixture(database, provider = {}) {
         },
       }),
     );
-    await flush();
+    if (wait) await flush();
     return response;
   };
   const event = (
@@ -281,11 +281,31 @@ export async function pilotFixture(database, provider = {}) {
       },
       id,
     );
-  const pair = async () => {
-    const code = await rpc(manager, "start_slack_link", { target });
-    assert.equal((await dm("link " + code)).status, 200);
+  const offer = async (actor = user) => {
+    await event({
+      type: "app_home_opened",
+      tab: "messages",
+      channel: "DM123",
+      user: actor,
+    });
+    const code = calls.at(-1).blocks.at(-1).elements[0].value;
+    assert.ok(code);
+    return code;
+  };
+  const redeem = (code, actor = user, trigger_id = crypto.randomUUID()) =>
+    signed({
+      type: "block_actions",
+      team: { id: TEAM },
+      user: { id: actor, team_id: TEAM },
+      trigger_id,
+      api_app_id: APP,
+      channel: { id: "DM123" },
+      actions: [{ action_id: "agent_pair", value: code }],
+    });
+  const pair = async (actor = user) => {
+    const code = await offer(actor);
+    assert.equal((await redeem(code, actor)).status, 200);
     assert.match(JSON.stringify(calls.at(-1)), /Linked\./);
-    assert.ok(!JSON.stringify(calls).includes(code));
     return code;
   };
   const slash = (text, actor = user) =>
@@ -383,6 +403,8 @@ export async function pilotFixture(database, provider = {}) {
     install,
     dm,
     pair,
+    offer,
+    redeem,
     event,
     slash,
     click,

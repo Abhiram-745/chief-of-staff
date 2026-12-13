@@ -1,6 +1,7 @@
 import { isWork, workWrite, workInteraction } from "./card.js";
 import { interact, isWrite, publishHome } from "./interactions.js";
 import { teamId } from "../_shared/pilot.js";
+import { classify } from "./agent.js";
 import { menu } from "./views.js";
 
 const encoder = new TextEncoder();
@@ -53,6 +54,12 @@ async function eventRequest(payload, team, backend) {
     )
       return ack();
     await backend.revoke({ workspace: team, receipt, event_time, bot_ids });
+    return ack();
+  }
+  if (backend.enqueue) {
+    const action = classify(event);
+    if (action && !(await backend.enqueue(team, event.user, receipt, action)))
+      return denied();
     return ack();
   }
   if (
@@ -214,6 +221,31 @@ export function slackHandler(config, backend) {
       const hash = await crypto.subtle.digest("SHA-256", encoder.encode(body));
       const receipt =
         "interaction:" + btoa(String.fromCharCode(...new Uint8Array(hash)));
+      if (
+        action &&
+        payload.actions[0]?.action_id === "agent_pair" &&
+        backend.enqueue
+      ) {
+        const button = payload.actions[0];
+        if (
+          !dmPattern.test(payload.channel?.id || "") ||
+          typeof button.value !== "string" ||
+          !/^[0-9a-f-]{36}$/i.test(button.value)
+        )
+          return denied();
+        const id = Array.from(new Uint8Array(hash), (b) =>
+          b.toString(16).padStart(2, "0"),
+        ).join("");
+        if (
+          !(await backend.enqueue(team, actor, id, {
+            kind: "pair",
+            channel: payload.channel.id,
+            input: button.value,
+          }))
+        )
+          return denied();
+        return ack();
+      }
       const s = await backend.route(
         team,
         actor,

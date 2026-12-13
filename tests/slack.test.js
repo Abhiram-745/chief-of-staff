@@ -100,7 +100,7 @@ test("slash command opens a private setup modal without transmitting arbitrary c
   );
   assert.equal(calls[0].method, "views.open");
   assert.equal(calls[0].body.view.type, "modal");
-  assert.match(JSON.stringify(calls), /Generate link code/);
+  assert.match(JSON.stringify(calls), /Connect my account/);
   assert.doesNotMatch(
     JSON.stringify(calls),
     /Review \+ design|Waiting on design|Maya/,

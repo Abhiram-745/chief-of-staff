@@ -28,6 +28,13 @@ const exactScopes = (raw, want) => {
 const noUserScopes = (value) => value == null || exactScopes(value, []);
 const allowedMethods = new Set([
   "auth.test",
+  "assistant.threads.setSuggestedPrompts",
+  "agents.sessions.setStatus",
+  "chat.startStream",
+  "chat.appendStream",
+  "chat.stopStream",
+  "users.info",
+  "users.list",
   "views.publish",
   "views.open",
   "views.update",

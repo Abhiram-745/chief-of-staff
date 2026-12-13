@@ -155,6 +155,13 @@ export function slackbotFixture(config, team, edge, provider, calls) {
       assert.ok(
         [
           "auth.test",
+          "users.info",
+          "users.list",
+          "assistant.threads.setSuggestedPrompts",
+          "agents.sessions.setStatus",
+          "chat.startStream",
+          "chat.appendStream",
+          "chat.stopStream",
           "chat.postMessage",
           "chat.update",
           "views.open",
@@ -169,6 +176,27 @@ export function slackbotFixture(config, team, edge, provider, calls) {
           data: bot.identity,
           headers: { "X-OAuth-Scopes": bot.scopes },
         });
+      if (method === "users.info")
+        return Response.json({
+          status: 200,
+          data: {
+            ok: true,
+            user: {
+              id: body.body.user,
+              team_id: team,
+              is_email_confirmed: true,
+              profile: {
+                email:
+                  body.body.user === "UMANAGER"
+                    ? "2@example.org"
+                    : body.body.user === "UPAIRED"
+                      ? "1@example.org"
+                      : "3@example.org",
+              },
+              ...bot.identityOverride,
+            },
+          },
+        });
       calls.push({ method, ...body.body });
       const reply = await provider.slack?.(calls.at(-1));
       if (reply) {
@@ -180,7 +208,11 @@ export function slackbotFixture(config, team, edge, provider, calls) {
       }
       return Response.json({
         status: 200,
-        data: { ok: true, view: { id: "V123", hash: "hash" } },
+        data: {
+          ok: true,
+          ...(method === "chat.startStream" && { ts: "1700000001.000013" }),
+          view: { id: "V123", hash: "hash" },
+        },
       });
     }
     if (

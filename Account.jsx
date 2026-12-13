@@ -502,7 +502,6 @@ export function SlackInbox({
   const [linked, setLinked] = useState(null);
   const choosing =
     externalProjects && active && linked && work.data?.status === "select";
-  const [code, setCode] = useState("");
   const [inbox, setInbox] = useState([]);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(true);
@@ -534,9 +533,7 @@ export function SlackInbox({
       setLinked(Boolean(link.data?.actor));
       setInbox(items.data);
       setNotice("");
-      if (link.data?.actor || !status.data || status.data.revoking) setCode("");
     } catch {
-      setCode("");
       setInstall(null);
       setLinked(null);
       setActivity([]);
@@ -550,7 +547,7 @@ export function SlackInbox({
     refresh();
   }, [company]);
   useEffect(() => {
-    if (!code) return;
+    if (!active || linked !== false) return;
     let live = true;
     const check = async () => {
       if (document.hidden) return;
@@ -562,22 +559,17 @@ export function SlackInbox({
       if (live && !error && data?.actor) {
         work.refresh();
         setLinked(true);
-        setCode("");
       }
     };
     const interval = setInterval(check, 5000);
-    const expires = setTimeout(() => {
-      setCode("");
-      setNotice("This code expired. Generate a fresh one.");
-    }, 600000);
     window.addEventListener("focus", check);
     return () => {
       live = false;
-      clearTimeout(expires);
+
       clearInterval(interval);
       window.removeEventListener("focus", check);
     };
-  }, [company, code]);
+  }, [company, Boolean(active), linked]);
   async function connect() {
     if (
       linked &&
@@ -599,16 +591,6 @@ export function SlackInbox({
         return;
       }
       await refresh();
-    } else {
-      const { data, error } = await client.rpc("start_slack_link", {
-        target: company,
-      });
-      setBusy(false);
-      if (error) {
-        setNotice("Could not generate code. Refresh and retry.");
-        return;
-      }
-      setCode(data);
     }
   }
   return (
@@ -686,8 +668,9 @@ export function SlackInbox({
                 {owner && !install && approved && available && (
                   <p>
                     Connect via Composio. Choose only the approved workspace{" "}
-                    <strong>{setup.team}</strong>. Allow commands and private
-                    bot messages. Decline user scopes or channel history.
+                    <strong>{setup.team}</strong>. Check the agent, messaging,
+                    profile and work email scopes. Decline user scopes or
+                    channel history.
                   </p>
                 )}
                 {owner && (
@@ -748,9 +731,9 @@ export function SlackInbox({
                       </p>
                     ) : (
                       <p>
-                        Generate a code here and send it directly to the Chief
-                        of Staff bot in Slack Messages. Use only your own code.
-                        Never post it in a channel.
+                        Open Messages in Slack and select{" "}
+                        <strong>Connect my account</strong>. Use the same
+                        verified work email for both accounts. No code to copy.
                       </p>
                     )}
                   </>
@@ -758,20 +741,10 @@ export function SlackInbox({
               </>
             )}
           </div>
-          {code && (
-            <label>
-              DM this command to the bot within 10 minutes
-              <input
-                readOnly
-                value={"link " + code}
-                onFocus={(e) => e.target.select()}
-              />
-            </label>
-          )}
           <div className="actions">
             {slackUrl && (
               <a
-                className="outline slackLaunch"
+                className={linked ? "outline slackLaunch" : "blue slackLaunch"}
                 href={slackUrl}
                 target="_blank"
                 rel="noreferrer"
@@ -782,13 +755,9 @@ export function SlackInbox({
             <button disabled={busy} onClick={refresh}>
               {busy ? "Loading…" : "Refresh"}
             </button>
-            {active && linked !== null && (
-              <button
-                disabled={busy}
-                className={linked ? "outline" : "blue"}
-                onClick={connect}
-              >
-                {linked ? "Unlink my account" : "Generate link code"}
+            {active && linked && (
+              <button disabled={busy} className="outline" onClick={connect}>
+                Unlink my account
               </button>
             )}
           </div>

@@ -12,7 +12,7 @@ export async function signalFixture(db, scenario = "release") {
     posts: [],
     async slack(call) {
       if (!["chat.postMessage", "chat.update"].includes(call.method)) return;
-      if (call.text.startsWith("Chief of Staff · Private coaching")) return;
+      if (call.text.endsWith(" · Private coaching")) return;
       assert.equal(
         call.channel,
         call.method === "chat.update" ? "DPRIVATE" : user,

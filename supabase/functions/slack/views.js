@@ -112,7 +112,7 @@ const choice = (kind) =>
 const setup = (origin) => [
   header("Connect your account"),
   section(
-    "Sign in to your company dashboard. Open Connections, choose Generate link code, then send that command to this app in Messages. Only use your own code. It expires in ten minutes.",
+    "Open the Messages tab in this app and choose Connect my account. Use the same verified work email in Slack and your company account.",
   ),
   actions(dashboard(origin)),
 ];

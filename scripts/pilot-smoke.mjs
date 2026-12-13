@@ -227,7 +227,7 @@ try {
     async ({ page, click, button, capture }) => {
       await click("Toggle navigation");
       await click("Connections");
-      await button("Generate link code").waitFor();
+      await page.getByText("Connect my account", { exact: true }).waitFor();
       assert.equal(await button("Disconnect workspace").count(), 0);
       assert.equal(await page.locator(".pilotCompare").count(), 0);
       const launch = new URL(
@@ -241,8 +241,7 @@ try {
       );
       assert.equal(launch.searchParams.get("app"), APP);
       assert.equal(launch.searchParams.get("team"), TEAM);
-      await click("Generate link code");
-      await f.dm(await page.getByLabel(/DM this command/).inputValue());
+      await f.pair();
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await button("Unlink my account").waitFor();
       await capture("paired");

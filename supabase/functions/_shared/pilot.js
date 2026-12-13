@@ -2,7 +2,15 @@
 export const PROJECT = "https://yqbpriwuamhopfjpanst.supabase.co";
 export const teamId = /^T[A-Z0-9]{1,31}$/;
 export const APP = "A0CRZ0Z6BC6";
-export const SCOPES = ["commands", "chat:write", "im:history"];
+export const SCOPES = [
+  "commands",
+  "chat:write",
+  "im:history",
+  "assistant:write",
+  "im:write",
+  "users:read",
+  "users:read.email",
+];
 export const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
 // The same reviewed exercises drive the dashboard, Slack and model instructions.
