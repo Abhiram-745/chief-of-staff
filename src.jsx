@@ -1802,7 +1802,7 @@ function App({
 function Skeleton() {
   return (
     <div className="skeleton" aria-busy="true">
-      <span className="sk hero" />
+      <span className="sk skHero" />
       <div className="skRow">
         <span className="sk" />
         <span className="sk" />

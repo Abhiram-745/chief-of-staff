@@ -1100,7 +1100,7 @@ progress::-moz-progress-bar {
   background: linear-gradient(90deg, var(--surface-2) 0%, var(--hover) 40%, var(--surface-2) 80%) 0 0 / 200% 100%;
   animation: shimmer 1.4s linear infinite;
 }
-.sk.hero {
+.sk.skHero {
   height: 300px;
   border-radius: 24px;
 }
@@ -3768,5 +3768,66 @@ dialog .update em {
   .app.toggle .shell-rail {
     visibility: visible;
     transition: transform 0.3s var(--ease);
+  }
+}
+
+.sk.skHero {
+  background: linear-gradient(90deg, var(--accent-softer) 0%, var(--accent-soft) 40%, var(--accent-softer) 80%) 0 0 / 200% 100%;
+}
+.popover {
+  width: 100%;
+}
+.popHero {
+  padding: 12px;
+}
+.popChips {
+  flex-wrap: wrap;
+}
+summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+summary::-webkit-details-marker {
+  display: none;
+}
+summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-right: 1.6px solid var(--muted);
+  border-bottom: 1.6px solid var(--muted);
+  transform: rotate(45deg) translate(-2px, -2px);
+  transition: transform 0.2s var(--ease);
+  flex: none;
+  margin-right: 4px;
+}
+details[open] > summary::after {
+  transform: rotate(-135deg) translate(-1px, -1px);
+}
+.shade,
+.shade:hover {
+  background: rgba(8, 12, 28, 0.38);
+}
+.card.chatCard {
+  padding: 0;
+}
+@media (max-width: 760px) {
+  .restart span {
+    display: none;
+  }
+  .restart {
+    padding: 0 8px;
+  }
+  .chatTop {
+    padding: 16px 16px 12px;
+  }
+  .stageBar {
+    padding: 0 16px 12px;
+  }
+  .chatLog {
+    padding: 14px;
   }
 }

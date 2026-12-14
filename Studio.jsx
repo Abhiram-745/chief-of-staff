@@ -57,9 +57,9 @@ function Rehearsal({ ai, scenario, reset }) {
           </b>
           <small>{s.title}</small>
         </div>
-        <button className="ghost small" onClick={reset}>
+        <button className="ghost small restart" onClick={reset} aria-label="Restart">
           <RotateCcw />
-          Restart
+          <span>Restart</span>
         </button>
       </div>
       <StageBar stage={review ? Math.max(stage, 0) + (stage >= 3 ? 1 : 0) : stage} />
