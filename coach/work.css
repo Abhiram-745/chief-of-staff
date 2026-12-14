@@ -153,7 +153,7 @@ dialog :is(button, a, summary):focus-visible {
   text-decoration: none;
 }
 .dayState button.outline {
-  background: white;
+  background: var(--surface);
   border: 1px solid var(--accent-line);
   border-radius: 10px;
 }
@@ -745,7 +745,7 @@ dialog :is(button, a, summary):focus-visible {
   border-radius: 10px;
   margin: 0;
   color: var(--ink);
-  background-color: white;
+  background-color: var(--surface);
 }
 .sampleActions button {
   font-size: 14px;

@@ -3831,3 +3831,54 @@ details[open] > summary::after {
     padding: 14px;
   }
 }
+.grid.even > *,
+.grid.even > .slipping,
+.grid.even > .card:not(.c7):nth-child(even) {
+  grid-column: span 6;
+}
+@media (max-width: 1023px) {
+  .grid.even > * {
+    grid-column: 1 / -1 !important;
+  }
+}
+.practiceActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: -2px;
+}
+.practiceTip {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  font-size: 13.5px;
+  color: var(--muted) !important;
+  margin-top: 8px;
+}
+.practiceTip svg {
+  width: 16px;
+  color: var(--green);
+  margin-top: 2px;
+}
+.practiceTip span {
+  display: grid;
+  gap: 2px;
+}
+.practiceTip b {
+  color: var(--ink);
+  font-size: 13px;
+}
+.practiceApply {
+  margin-top: 12px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.practiceApply .blue {
+  margin-top: 2px;
+}
+.practiceGrid .routineCard .privacy {
+  margin-top: 6px;
+}

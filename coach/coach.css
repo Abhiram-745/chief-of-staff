@@ -57,7 +57,7 @@
   margin-top: 0;
 }
 .coachBox .outline {
-  background: white;
+  background: var(--surface);
 }
 .coach .pauseCoach,
 .coach .clearCoach {
@@ -156,7 +156,7 @@
   background: var(--surface-2);
 }
 .pilotCompare {
-  background: white;
+  background: var(--surface);
 }
 .pilotCompare summary,
 .deliverySettings summary {
@@ -177,7 +177,7 @@
 }
 .pilotAssist button,
 .pilotCompare button {
-  background: white;
+  background: var(--surface);
   min-height: 40px;
 }
 .pilotAssist .coachByline {
@@ -188,7 +188,7 @@
   margin-top: 16px;
 }
 .pilotSuggestion {
-  background: white;
+  background: var(--surface);
   border-radius: 10px;
   box-shadow: inset 3px 0 var(--blue);
   padding: 13px;

@@ -965,7 +965,7 @@ function App({
                       toggleNav={() => toggle(!hidden)}
                       collapsed={hidden}
                     />
-                    <div className="grid">
+                    <div className="grid even">
                       <SlippingCard digest={digest} show={show} go={go} i={4} />
                       <TeamCard people={people} openTasks={openTasks} show={show} label={label} i={5} />
                     </div>
