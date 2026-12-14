@@ -305,14 +305,11 @@ const dmRequest = {
   context: { today: "2042-05-01", commitments: [] },
 };
 const dmAnswer = {
-  headline: "Name one slow review and ask Sam what got in the way",
-  points: [
-    "Pick one recent review that waited more than a day and describe what happened and its effect on the release.",
-    "Ask Sam what is making reviews slow before you suggest anything. He may be overloaded or unclear on priority.",
-    "Agree one small change together, such as a daily review slot, and say how you will both know it is working.",
-  ],
-  wording: "Sam, the API review sat for two days last week and it held up the release. What’s getting in the way of reviews right now?",
-  next_steps: ["Raise it in your next 1:1 this week.", "Check in on the change in two weeks."],
+  reply:
+    "Raise one slow review with Sam this week, not the whole pattern.\n\n" +
+    "Say what it held up, then ask before you explain:\n" +
+    "> Sam, the API review sat for two days last week and it held up the release. What’s getting in the way of reviews right now?\n\n" +
+    "Agree one small change together, such as a daily review slot, and check in on it in two weeks.",
 };
 function harness(script) {
   const state = { reserved: 0, attempts: 0 };
@@ -325,7 +322,7 @@ function harness(script) {
       return step(opts);
     },
   };
-  return { state, run: (extra = {}) => coach(dmRequest, { ...options, ...extra }) };
+  return { state, run: (extra = {}, request = {}) => coach({ ...dmRequest, ...request }, { ...options, ...extra }) };
 }
 const ok = (opts) => Response.json(responseFixture(JSON.parse(opts.body).model, dmAnswer));
 const status = (code) => () => new Response("{}", { status: code });
@@ -343,7 +340,7 @@ test("coach retries a 5xx once with a single budget reservation", async () => {
   const h = harness([status(503), ok]);
   const result = await h.run();
   assert.equal(result.source, "openai");
-  assert.equal(result.suggestion.headline, dmAnswer.headline);
+  assert.equal(result.suggestion.reply, dmAnswer.reply);
   assert.deepEqual(h.state, { reserved: 1, attempts: 2 });
 });
 
@@ -352,7 +349,7 @@ test("coach falls back after two 5xx responses with a labelled playbook", async 
   const result = await h.run();
   assert.equal(result.source, "demo");
   assert.match(result.label, /Playbook fallback · AI unavailable/);
-  assert.equal(result.suggestion.points.length >= 2, true);
+  assert.match(result.suggestion.reply, /\S/);
   assert.deepEqual(h.state, { reserved: 1, attempts: 2 });
 });
 
@@ -382,7 +379,7 @@ test("coach retries a timeout and stays inside the overall cap", async () => {
 
 test("coach retries unusable output once, but never a 429, 401 or 400", async () => {
   const bad = (opts) =>
-    Response.json(responseFixture(JSON.parse(opts.body).model, { ...dmAnswer, wording: "Email sam@example.org" }));
+    Response.json(responseFixture(JSON.parse(opts.body).model, { reply: dmAnswer.reply + " Email sam@example.org." }));
   const h = harness([bad, ok]);
   assert.equal((await h.run()).source, "openai");
   assert.deepEqual(h.state, { reserved: 1, attempts: 2 });
@@ -405,30 +402,37 @@ test("coach makes no provider call when the budget is unset or exhausted", async
   assert.equal(h.state.attempts, 0);
 });
 
-test("advisory DM answers must have 2–4 points, 1–3 next steps and a readable length", async () => {
-  for (const edit of [
-    { points: ["Only one point that is long enough to count as a point."] },
-    { points: [...dmAnswer.points, "Four.", "Five."] },
-    { next_steps: [] },
-    { next_steps: ["a", "b", "c", "d"] },
-    { headline: "Short", points: ["One idea.", "Two ideas."], wording: "Hi?", next_steps: ["Go."] },
-  ]) {
-    const reply = { ...dmAnswer, ...edit };
-    const h = harness([
-      (o) => Response.json(responseFixture(JSON.parse(o.body).model, reply)),
-      (o) => Response.json(responseFixture(JSON.parse(o.body).model, reply)),
-    ]);
-    assert.equal((await h.run()).source, "demo", JSON.stringify(edit));
+test("DM replies are held to their tier's length, allow a harmless @ and still block mentions and links", async () => {
+  const words = (n) => Array(n).fill("team").join(" ") + ".";
+  const answerWith = (reply) => (o) => Response.json(responseFixture(JSON.parse(o.body).model, { reply }));
+  for (const [tier, n, ok] of [["light", 120, true], ["light", 160, false], ["full", 280, true], ["full", 330, false]]) {
+    const h = harness([answerWith(words(n)), answerWith(words(n))]);
+    assert.equal((await h.run({}, { tier })).source, ok ? "openai" : "demo", tier + " " + n);
   }
-  // A harmless "@" is not a Slack mention and does not drop a good answer.
-  const at = { ...dmAnswer, next_steps: ["Book 20 minutes with Sam @ 3pm on Thursday."] };
-  const h = harness([(o) => Response.json(responseFixture(JSON.parse(o.body).model, at))]);
-  assert.equal((await h.run()).source, "openai");
-  for (const mention of ["Ask <@U123> to join.", "Tell @channel about it.", "See https://example.org."]) {
-    const m = harness([
-      (o) => Response.json(responseFixture(JSON.parse(o.body).model, { ...dmAnswer, next_steps: [mention] })),
-      (o) => Response.json(responseFixture(JSON.parse(o.body).model, { ...dmAnswer, next_steps: [mention] })),
-    ]);
+  const at = harness([answerWith("Book 20 minutes with Sam @ 3pm on Thursday and ask how the week went.")]);
+  assert.equal((await at.run()).source, "openai");
+  for (const mention of ["Ask <@U123> to join.", "Tell @channel about it.", "See https://example.org.", "Email sam@example.org."]) {
+    const m = harness([answerWith(mention), answerWith(mention)]);
     assert.equal((await m.run()).source, "demo", mention);
   }
+  await assert.rejects(harness([]).run({}, { tier: "huge" }), /Invalid coaching request/);
+});
+
+test("A light DM answer asks for fewer tokens and a shorter prompt than a full one", async () => {
+  const bodies = [];
+  const capture = (o) => (bodies.push(JSON.parse(o.body)), ok(o));
+  await harness([capture]).run({}, { tier: "light", input: "how do I run a skip-level?" });
+  await harness([capture]).run({}, { tier: "full" });
+  const [light, full] = bodies;
+  assert.ok(light.max_output_tokens < full.max_output_tokens);
+  assert.ok(light.instructions.length < full.instructions.length);
+  assert.equal(light.reasoning.effort, "none");
+  assert.deepEqual(light.tools, []);
+  assert.equal(light.store, false);
+  assert.match(full.instructions, /never a message someone else sent them/);
+  assert.match(full.instructions, /Manager: can you help me with something/);
+  assert.match(full.instructions, /Manager: Jo was really short/);
+  assert.doesNotMatch(light.instructions, /Manager: Jo was really short/);
+  // Empty dashboard fields are not sent.
+  assert.deepEqual(Object.keys(JSON.parse(light.input)), ["manager_message"]);
 });

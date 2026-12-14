@@ -1,5 +1,5 @@
 import { dm, timestamp, readTurn } from "./thread.js";
-import { dmPlaybook } from "../_shared/dmCoaching.js";
+import { dmPlaybook, triage, lengthFor, localReply } from "../_shared/dmCoaching.js";
 import { seal, unseal } from "./oauth.js";
 import { menu } from "./views.js";
 import { publishHome } from "./interactions.js";
@@ -62,7 +62,7 @@ export function classify(event) {
   if (
     !timestamp(event.ts) ||
     !timestamp(thread) ||
-    /^(?:menu|help)$|^link(?:$|\s)|^save:/i.test(value)
+    /^menu$|^link(?:$|\s)|^save:/i.test(value)
   )
     return { kind: "menu", channel: event.channel };
   const top = thread === event.ts;
@@ -106,9 +106,35 @@ const styles = {
 };
 const quote = (value) =>
   "“" + slackText(value).replace(/^["“”']+|["“”']+$/g, "").trim() + "”";
-const words = (list) => list.map(slackText).filter(Boolean);
+
+// A free-form reply: paragraphs, an optional short list and suggested words
+// on "> " lines. Every line is sanitised on its own; the only structure that
+// survives is the list and quote markers this function adds back.
+export function prose(text, flavor = "mrkdwn") {
+  const { bullet } = styles[flavor];
+  const blocks = [];
+  let block = [];
+  for (const raw of String(text || "").replace(/\r/g, "").split("\n")) {
+    const line = raw.trim().replace(/^#+\s*/, "");
+    if (!line) {
+      if (block.length) blocks.push(block), (block = []);
+      continue;
+    }
+    let out;
+    if (/^(?:[-•*]|\u2013)\s+/.test(line)) out = bullet + slackText(line.replace(/^\S+\s+/, ""));
+    else if (/^\d{1,2}[.)]\s+/.test(line)) out = line.match(/^\d{1,2}/)[0] + ". " + slackText(line.replace(/^\S+\s+/, ""));
+    else if (/^>/.test(line)) {
+      const words = line.replace(/^>\s*/, "");
+      out = words ? "> " + quote(words) : "";
+    } else out = slackText(line);
+    if (out.replace(/^(?:> |• |- |\d+\. )/, "").trim()) block.push(out);
+  }
+  if (block.length) blocks.push(block);
+  return blocks.map((b) => b.join("\n"));
+}
+
 export function render(kind, p, flavor = "mrkdwn") {
-  const { bold, bullet } = styles[flavor];
+  const { bold } = styles[flavor];
   if (kind === "roleplay") return [bold("Practice partner"), quote(p.reply)];
   if (kind === "practice_debrief")
     return [
@@ -125,30 +151,21 @@ export function render(kind, p, flavor = "mrkdwn") {
       bold("Check together") + "\n" + slackText(p.check),
       "Use /chief notes to review and confirm it. Nothing from this thread was saved.",
     ];
-  return [
-    bold(slackText(p.headline)),
-    words(p.points).map((x) => bullet + x).join("\n"),
-    bold("Try saying") + "\n> " + quote(p.wording),
-    bold("Next steps") + "\n" + words(p.next_steps).map((x, i) => i + 1 + ". " + x).join("\n"),
-  ];
+  return prose(p.reply, flavor);
 }
 const note = () =>
   "_Scripted playbook · AI unavailable. This is general guidance, not tailored to your message._";
 const reply = (build) => (flavor) => build(styles[flavor].bold, flavor);
 const fixed = (title, ...lines) => reply((bold) => [bold(title), ...lines]);
-const unreadable = fixed(
-  "I couldn’t load this thread just now",
-  "So I haven’t answered that message yet. Send it again in a moment, or start a new message outside this thread.",
+const plain = (text) => reply((_, flavor) => prose(text, flavor));
+const unreadable = plain(
+  "I couldn’t load this thread just now, so I haven’t answered that yet. Send it again in a moment, or start a new message outside this thread.",
 );
-const greeting = reply((bold, flavor) => [
-  bold("Hi, I’m your private coaching assistant"),
-  "Ask me anything about leading your team, for example:\n" +
-    styles[flavor].bullet + "How do I tell Sam his code reviews are too slow without demotivating him?\n" +
-    styles[flavor].bullet + "Priya seems disengaged and our 1:1 is tomorrow. What should I ask?",
-  "Or start a message with prep:, rehearse:, notes:, digest: or explain:. Nothing here is saved unless you type save: before it.",
-]);
-const playbookReply = (kind, history) =>
-  reply((_, flavor) => [...render(kind, dmPlaybook(kind, history), flavor), note()]);
+const playbookReply = (kind, history, tier = "full") =>
+  reply((_, flavor) => [
+    ...render(kind, dmPlaybook(kind, history, tier), flavor),
+    ...(tier === "light" ? [] : [note()]),
+  ]);
 
 async function coachingContext(s, kind, input) {
   const home = await s.read("home");
@@ -187,6 +204,9 @@ async function coachingContext(s, kind, input) {
   return { context, revision: home.revision, technique: home.preferences?.technique };
 }
 
+// Resolves the turn and decides how to answer it, cheaply and without a
+// model call. Greetings, thanks and "help" are answered locally; everything
+// else becomes a pending model answer sized to the message.
 async function answer(s, job, config) {
   let input = "";
   let kind = modes[job.data.mode] || "conversation", history, earlier;
@@ -209,21 +229,35 @@ async function answer(s, job, config) {
     } else if (turn.capture) kind = "capture_extract";
     else if (turn.recent.length) earlier = turn.recent;
   }
-  if (kind === "conversation" && !earlier &&
-    /^(?:hi|hey|hello|hiya|yo|thanks|thank you|thx|ty|cheers)\b[\s!.?]*(?:there)?[\s!.?]*$/i.test(input))
-    return greeting;
+  let tier = "full", length;
+  if (kind === "conversation") {
+    const asked = earlier?.filter((x) => x.role === "manager").map((x) => x.text).join(" ") || "";
+    const t = triage(input, { inThread: !!earlier, threadSituation: !!asked && triage(asked).tier === "full" });
+    if (t.tier === "small") return plain(localReply(t.intent, { seed: job.data.thread + input, inThread: !!earlier }));
+    if (t.tier === "help") return plain(localReply("help"));
+    tier = t.tier;
+    length = lengthFor(tier, t.words);
+  } else if (["meeting_prep", "feedback_opening", "followups", "weekly_digest"].includes(kind)) {
+    length = lengthFor("full", triage(input).words);
+  }
   if (kind === "capture_extract" && !input)
     return fixed("What did you agree in the 1:1?",
       "Reply in this thread with your notes. I’ll pull out one proposed action, owner, date and check for you to review. Nothing is saved.");
   if (kind === "roleplay" && !input)
     return fixed("Let’s rehearse the conversation",
       "Reply in this thread with the situation and what you’d say first. I’ll play your report. Type debrief when you want feedback.");
-  const focus = [history?.[0]?.text, earlier?.[0]?.text, input].filter(Boolean).join(" ");
-  const snapshot = await coachingContext(s, kind, focus);
-  const result = await s.generate({ kind, input,
+  const focus = [history?.[0]?.text, ...(earlier || []).filter((x) => x.role === "manager").map((x) => x.text), input]
+    .filter(Boolean).join(" ");
+  // A light answer needs no dashboard data, so it skips those reads.
+  const snapshot = tier === "light"
+    ? { context: { today: new Date().toISOString().slice(0, 10), commitments: [] } }
+    : await coachingContext(s, kind, focus);
+  const result = await s.generate({ kind, input, tier,
     technique: ["roleplay","practice_debrief","feedback_opening"].includes(kind) ? "feedback" : snapshot.technique || "blocker",
-    context: { ...snapshot.context, history: history || earlier } });
-  if (JSON.stringify(snapshot) !== JSON.stringify(await coachingContext(s, kind, focus)))
+    context: { ...snapshot.context, history: history || earlier, length } });
+  // The dashboard must not have changed under the answer. One read of its
+  // revision is enough; the full context is not fetched twice.
+  if (tier !== "light" && snapshot.revision !== (await s.read("home"))?.revision)
     throw Object.assign(Error("Context changed"), { kind, history });
   return reply((_, flavor) => {
     const lines = render(kind, result.suggestion, flavor);
@@ -231,52 +265,67 @@ async function answer(s, job, config) {
       lines.push("You’re on: reply in this thread with what you’d say. Type debrief when you want feedback.");
     if (kind === "practice_debrief")
       lines.push("Practice ended. Start another any time with rehearse: and the situation.");
-    if (result.source !== "openai") lines.push(note());
+    if (result.source !== "openai" && tier !== "light") lines.push(note());
     return lines;
   });
 }
 
 // Every agent job ends in exactly one visible reply: the AI answer, the
-// playbook with a note, or a polite error. The complete text goes out in a
-// single write, so a failed stream can fall back to one chat.postMessage.
+// playbook with a note, or a polite error. The "thinking" status is sent
+// without waiting, and the reply stream is opened while the answer is still
+// being prepared, so the text lands the moment it is ready. The complete text
+// goes out in a single write, so a failed stream falls back to one
+// chat.postMessage.
 async function stream(s, job, config, { check, begin }) {
   const { thread, channel } = job.data;
   const state = status => s.call("agents.sessions.setStatus", {
     channel_id: channel, thread_ts: thread, status,
   });
   let open;
+  const thinking = state("processing").catch(() => {});
   try {
-    await state("processing").catch(() => {});
-    let output;
-    try {
-      output = await answer(s, job, config);
-    } catch (error) {
+    const work = answer(s, job, config).catch((error) => {
       const kind = error?.kind;
-      output = playbookReply(
+      return playbookReply(
         ["roleplay", "practice_debrief", "meeting_prep", "followups", "weekly_digest", "feedback_opening"]
           .includes(kind) ? kind : "conversation",
         error?.history,
       );
+    });
+    // null: the user pressed Stop first. undefined: no stream, post instead.
+    const opening = (async () => {
+      if (!(await check())) return null;
+      await begin();
+      try {
+        const started = await s.call("chat.startStream", { channel, thread_ts: thread });
+        return timestamp(started?.ts) ? started.ts : undefined;
+      } catch {
+        return undefined;
+      }
+    })();
+    const [output, ts] = await Promise.all([work, opening]);
+    if (ts === null) return false;
+    open = ts;
+    if (!(await check())) {
+      // Stopped while the answer was being prepared: close the empty stream
+      // with a short note rather than leave a blank message.
+      if (open) {
+        await s.call("chat.stopStream", { channel, ts: open, markdown_text: "_Stopped._" }).catch(() => {});
+        open = null;
+      }
+      return false;
     }
-    if (!(await check())) return false;
-    await begin();
     const text = output("mrkdwn").join("\n\n").slice(0, 2950);
     const markdown = output("markdown").join("\n\n").slice(0, 2950);
     const post = () => s.call("chat.postMessage", {
       channel, thread_ts: thread, text,
       mrkdwn: true, parse: "none", unfurl_links: false, unfurl_media: false,
     });
-    try {
-      const started = await s.call("chat.startStream", { channel, thread_ts: thread });
-      if (!timestamp(started?.ts)) throw Error("No stream");
-      open = started.ts;
-    } catch {
+    if (!open) {
       // Nothing reached the thread, so one ordinary message carries the reply.
-      if (!(await check())) return false;
       await post();
       return;
     }
-    if (!(await check())) return false;
     try {
       await s.call("chat.appendStream", { channel, ts: open, markdown_text: markdown });
     } catch (error) {
@@ -292,6 +341,7 @@ async function stream(s, job, config, { check, begin }) {
   } finally {
     // The reply is already visible; closing the stream is best effort.
     if (open) await s.call("chat.stopStream", { channel, ts: open }).catch(() => {});
+    await thinking;
     await state("active").catch(() => {});
   }
 }

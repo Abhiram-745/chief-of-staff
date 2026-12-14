@@ -13,14 +13,12 @@ export const preview = "https://preview.example.test";
 export const edge = PROJECT + "/functions/v1/slack";
 export const user = "UMANAGER";
 export const advisory = {
-  headline: "Start with one specific review that waited",
-  points: [
-    "Pick one recent review that sat for more than a day and describe the wait and its effect on the release, without guessing why it happened.",
-    "Ask what changed in the review process before suggesting a fix, and reflect back what you hear so they know you listened.",
-    "Agree one small, visible change together, such as a daily review window, rather than a general promise to be faster.",
-  ],
-  wording: "What changed between the request and the review? I’d like to understand what got in the way.",
-  next_steps: ["Choose a review window and check back next week."],
+  reply:
+    "Start with one specific review that waited, not the general pattern.\n\n" +
+    "Describe the wait and its effect on the release, then ask what changed in the review process before suggesting a fix:\n" +
+    "> What changed between the request and the review? I’d like to understand what got in the way.\n\n" +
+    "- Agree one small, visible change together, such as a daily review window.\n" +
+    "- Choose a review window and check back next week.",
 };
 export const examples = {
   prep: {

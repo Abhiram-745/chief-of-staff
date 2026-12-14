@@ -213,11 +213,13 @@ test("Opening Messages and the first DM do not ask for an email", async (t) => {
   await f.event({ type: "app_home_opened", tab: "messages", channel, user });
   await f.dm("hey");
   assert.equal(f.prompts.length, 0);
-  assert.match(f.calls.findLast(c => c.method === "chat.appendStream").markdown_text, /private coaching assistant/);
+  const hello = f.calls.findLast(c => c.method === "chat.appendStream").markdown_text;
+  assert.match(hello, /What’s on your plate|What can I help|What’s going on/);
+  assert.doesNotMatch(hello, /\*\*|Try saying|Next steps|^- /m);
   await f.dm("hey again, how do I run a good first 1:1?");
   assert.equal(welcomes().length, 1);
   assert.doesNotMatch(JSON.stringify(f.calls), /Connect my account|verified Slack work email/);
-  assert.match(f.calls.findLast(c => c.method === "chat.appendStream").markdown_text, /Next steps/);
+  assert.match(f.calls.findLast(c => c.method === "chat.appendStream").markdown_text, /What changed between/);
 });
 test("Verified Events API uses durable encrypted jobs, drops metadata, streams one reply and honors Stop before publishing", async (t) => {
   let wait = false;
@@ -266,7 +268,7 @@ test("Verified Events API uses durable encrypted jobs, drops metadata, streams o
   await blocked.promise;
   const [running] = await f.as(
     null,
-    "select details from chief_private.performance_jobs where state='running'",
+    "select details from chief_private.performance_jobs where state in ('running','sending')",
   );
   assert.ok(running.details.encrypted);
   assert.doesNotMatch(JSON.stringify(running), /private input/);
@@ -279,7 +281,13 @@ test("Verified Events API uses durable encrypted jobs, drops metadata, streams o
   );
   release.resolve();
   await f.flush();
-  assert.equal(streams().length, 3);
+  // The stream opens while the answer is prepared. After Stop it is closed
+  // with a short note and the answer itself is never published.
+  assert.deepEqual(
+    streams().slice(3).map((c) => [c.method, c.markdown_text]),
+    [["chat.startStream", undefined], ["chat.stopStream", "_Stopped._"]],
+  );
+  assert.equal(f.calls.filter((c) => c.method === "chat.appendStream").length, 1);
   assert.ok(
     f.calls.some(
       (c) => c.method === "agents.sessions.setStatus" && c.status === "active",
@@ -378,12 +386,21 @@ test("A free-text DM uses only the signed actor’s message and delivers structu
   const body = f.prompts.at(-1);
   assert.equal(body.text.format.name, "manager_conversation");
   assert.equal(JSON.parse(body.input).manager_message, question);
-  assert.equal(JSON.parse(body.input).goal, "");
+  // Empty dashboard fields are not sent at all.
+  assert.equal(JSON.parse(body.input).goal, undefined);
+  assert.match(JSON.parse(body.input).reply_length, /short|medium/);
   assert.deepEqual(body.tools, []);
   const delivered = f.calls.find(c => c.method === "chat.appendStream").markdown_text;
-  assert.match(delivered, /^\*\*Start with one specific review that waited\*\*\n\n- Pick/);
-  assert.match(delivered, /\*\*Try saying\*\*\n> “What changed/);
-  assert.match(delivered, /\*\*Next steps\*\*\n1\. Choose/);
+  // Free-form prose: the model's own paragraphs, list and quoted line, with
+  // no fixed headings and no literal markup.
+  assert.equal(
+    delivered,
+    "Start with one specific review that waited, not the general pattern.\n\n" +
+      "Describe the wait and its effect on the release, then ask what changed in the review process before suggesting a fix:\n" +
+      "> “What changed between the request and the review? I’d like to understand what got in the way.”\n\n" +
+      "- Agree one small, visible change together, such as a daily review window.\n" +
+      "- Choose a review window and check back next week.",
+  );
   assert.equal(
     await f.one(null, "(select count(*)::int from chief_private.performance_jobs where details::text like '%Sam%')"),
     0,
@@ -485,7 +502,7 @@ test("Timeout and 5xx retry once and deliver the playbook, including when stream
     assert.equal(posts.length, 1);
     assert.equal(posts[0].channel, channel);
     assert.equal(posts[0].thread_ts, ts);
-    assert.match(posts[0].text, /Try saying.*Next steps.*Scripted playbook · AI unavailable/s);
+    assert.match(posts[0].text, /> “.*Scripted playbook · AI unavailable/s);
     assert.doesNotMatch(posts[0].text, /\*\*/);
   }
   delete f.config.OPENAI_DAILY_BUDGET_CENTS;
@@ -507,7 +524,7 @@ test("Named-report coaching retries malformed output with the same scoped eviden
     response(body) {
       attempts++;
       return Response.json(responseFixture(body.model, attempts === 1
-        ? { ...advisory, next_steps: ["<@UOTHER>"] } : advisory));
+        ? { reply: advisory.reply + "\n\nAsk <@UOTHER> too." } : advisory));
     },
   });
   await f.dm("How do I help Maya with the hand-off?");
@@ -536,16 +553,16 @@ test("With an empty dashboard every DM flow and suggested prompt ends in exactly
   await f.pair();
   let n = 10;
   for (const [text, kind, expected] of [
-    ["prep: 1:1 with Sam tomorrow about his review backlog", "meeting_prep", /Try saying/],
-    ["prep:", "meeting_prep", /Next steps/],
+    ["prep: 1:1 with Sam tomorrow about his review backlog", "meeting_prep", /> “What changed/],
+    ["prep:", "meeting_prep", /review window/],
     ["notes: Sam will send the revised copy. We'll check on Friday.", "capture_extract", /Proposed agreement · nothing saved/],
-    ["digest:", "weekly_digest", /Next steps/],
-    ["explain: why is the launch slipping?", "followups", /Next steps/],
-    ["feedback: Sam missed the standup twice", "feedback_opening", /Try saying/],
+    ["digest:", "weekly_digest", /review window/],
+    ["explain: why is the launch slipping?", "followups", /review window/],
+    ["feedback: Sam missed the standup twice", "feedback_opening", /> “What changed/],
     ["rehearse: I need to tell Sam his reviews are blocking the team", "roleplay", /Practice partner.*You’re on/s],
-    ["Prep my next 1:1", "meeting_prep", /Try saying/],
+    ["Prep my next 1:1", "meeting_prep", /> “What changed/],
     ["Rehearse tough feedback", null, /Let’s rehearse/],
-    ["What's slipping on my team?", "followups", /Next steps/],
+    ["What's slipping on my team?", "followups", /review window/],
     ["Capture notes from a 1:1", null, /What did you agree/],
   ]) {
     // Stay under the real 6-per-minute coaching limit between flows.
@@ -562,4 +579,87 @@ test("With an empty dashboard every DM flow and suggested prompt ends in exactly
     } else assert.equal(f.prompts.length, before, text);
   }
   assert.doesNotMatch(f.prompts.map((p) => p.input).join("\n"), /hand-off guide|Maya/);
+});
+
+const template = /\*\*|Try saying|Next steps|How to approach|Listen for|Scripted playbook/;
+test("Greetings, thanks and help get a short local reply: no model call, no template headings", async (t) => {
+  const f = await setup(t);
+  await f.pair();
+  let n = 20;
+  for (const [text, expected] of [
+    ["heya", /^Hey|^Hi/],
+    ["hey there!", /^Hey|^Hi/],
+    ["good morning", /^Hey|^Hi/],
+    ["👋", /^Hey|^Hi/],
+    ["thanks", /^Anytime|^Glad/],
+    ["thanks!! that helps", /^Anytime|^Glad/],
+    ["help", /^Happy to help/],
+    ["what can you do?", /^Happy to help/],
+  ]) {
+    const start = f.calls.length;
+    await f.event({ ...message(text), ts: "1700000003." + String(n++).padStart(6, "0") });
+    const visible = f.calls.slice(start).filter((c) => ["chat.appendStream", "chat.postMessage"].includes(c.method));
+    assert.equal(visible.length, 1, text);
+    const body = visible[0].markdown_text;
+    assert.match(body, expected, text);
+    assert.doesNotMatch(body, template, text);
+    assert.ok(body.split(/\s+/).length <= 60, text + ": " + body);
+    assert.ok(!f.calls.slice(start).some((c) => c.method === "chat.postMessage" && c.blocks), "no menu for " + text);
+  }
+  assert.equal(f.prompts.length, 0);
+  // The menu is still one word away.
+  await f.event({ ...message("menu"), ts: "1700000003.000099" });
+  assert.match(JSON.stringify(f.calls.at(-1)), /Rehearse feedback/);
+});
+
+test("A real situation still gets tailored coaching: full prompt, the manager's words, no fixed template", async (t) => {
+  const f = await setup(t);
+  await f.pair();
+  const text = "can you help me write feedback for Sam who keeps missing deadlines";
+  await f.event({ ...message(text), ts: "1700000004.000001" });
+  const body = f.prompts.at(-1);
+  const input = JSON.parse(body.input);
+  assert.equal(input.manager_message, text);
+  assert.match(input.reply_length, /short|medium/);
+  assert.equal(body.max_output_tokens, 900);
+  assert.match(body.instructions, /never a message someone else sent them/);
+  assert.match(body.instructions, /draw on this approach/);
+  assert.match(body.instructions, /Manager: Jo was really short/);
+  const reply = f.calls.findLast((c) => c.method === "chat.appendStream").markdown_text;
+  assert.match(reply, /^Start with one specific review/);
+  assert.match(reply, /\n> “What changed between the request and the review\?/);
+  assert.doesNotMatch(reply, template);
+
+  // A quick factual question gets the light prompt and a small output budget.
+  await f.event({ ...message("how do I run a skip-level"), ts: "1700000004.000002" });
+  const light = f.prompts.at(-1);
+  assert.equal(light.max_output_tokens, 320);
+  assert.doesNotMatch(light.instructions, /draw on this approach|Manager: Jo/);
+  assert.match(JSON.parse(light.input).reply_length, /sentences/);
+});
+
+test("A short follow-up in a coaching thread keeps the situation and its specifics", async (t) => {
+  const reply = { ...message("x"), ts: "1700000005.000003", thread_ts: "1700000005.000001" };
+  const rows = [
+    { ...message("Priya seems disengaged lately and our 1:1 is tomorrow, what should I ask?"), ts: "1700000005.000001" },
+    { ...message("Open with something broad and low-pressure."), user: "UBOT", bot_id: "BBOT", app_id: APP, thread_ts: "1700000005.000001", ts: "1700000005.000002" },
+  ];
+  const f = await setup(t, { slack: (call) => call.method === "conversations.replies" && Response.json({ ok: true, messages: [...rows, reply] }) });
+  await f.pair();
+  for (const [text, local] of [["what if she gets defensive?", false], ["yes", false], ["thanks!", true]]) {
+    reply.text = text;
+    const before = f.prompts.length;
+    await f.event({ ...reply });
+    if (local) {
+      assert.equal(f.prompts.length, before, text);
+      assert.match(f.calls.findLast((c) => c.method === "chat.appendStream").markdown_text, /Anytime|Glad/);
+      continue;
+    }
+    const body = f.prompts.at(-1);
+    const input = JSON.parse(body.input);
+    assert.equal(input.manager_message, text);
+    assert.match(input.earlier_in_thread[0].text, /Priya seems disengaged/);
+    assert.equal(input.earlier_in_thread[1].role, "coach");
+    assert.equal(body.max_output_tokens, 900, text);
+  }
 });

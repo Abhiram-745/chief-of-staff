@@ -228,7 +228,7 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
   await dm("How do I help Maya with the hand-off?", "EvCoach");
   const coached = calls.findLast((c) => c.method === "chat.appendStream");
   assert.equal(coached.channel, "DM123");
-  assert.match(coached.markdown_text, /Try saying/);
+  assert.match(coached.markdown_text, /> “What changed/);
   // Every Slack write or read targets only the actor's own DM, or a view.
   // The DM coaching path adds thread-scoped status, stream and reply calls.
   const dmMethods = new Set([

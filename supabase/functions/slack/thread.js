@@ -59,8 +59,8 @@ export async function readTurn(s, job) {
         if (text) history.push({ role: manager ? "manager" : "practice partner", text: text.slice(0, 450) });
         if (history.length > 8) history.splice(1, 1);
       } else {
-        recent.push({ role: manager ? "manager" : "coach", text: line.slice(0, manager ? 450 : 700) });
-        if (recent.length > 4) recent.splice(1, 1);
+        recent.push({ role: manager ? "manager" : "coach", text: line.slice(0, manager ? 450 : 600) });
+        if (recent.length > 6) recent.splice(1, 1);
       }
     }
     cursor = page.response_metadata?.next_cursor;
