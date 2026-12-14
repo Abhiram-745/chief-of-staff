@@ -26,12 +26,21 @@ import {
   RotateCcw,
   Trash2,
   LogOut,
+  Menu,
+  Moon,
+  Sun,
+  Lock,
+  RefreshCcw,
+  Info,
 } from "lucide-react";
 import "@fontsource-variable/geist/index.css";
-import "./style.css";
-import { Today } from "./Today.jsx";
-import "./dashboard.css";
-import "./workspace.css";
+import "./theme.css";
+import { Today, Hero, Composer, greeting, SlippingCard, SlipList, TeamCard, Shortcuts, useTheme } from "./Home.jsx";
+import { PageHead, PeoplePage, OneOnOnes, PrepBrief, NotesToFollowups, ConnectionsPage, SlackMark } from "./Pages.jsx";
+import { Studio, ToneCheck } from "./Studio.jsx";
+import { createAI } from "./ai.js";
+import { slipping } from "./supabase/functions/_shared/assist.js";
+import { Avatar, Mascot, Pixel } from "./Pixel.jsx";
 import {
   ManagerToday,
   TaskEvidence,
@@ -43,6 +52,14 @@ import {
 import "./coach/work.css";
 import { Sample } from "./coach/Sample.jsx";
 import { art } from "./Artwork.jsx";
+
+// Apply a saved theme before the first paint.
+try {
+  const saved = localStorage.getItem("pos-theme");
+  if (saved === "light" || saved === "dark") document.documentElement.dataset.theme = saved;
+} catch {
+  /* Follow the system theme. */
+}
 
 function day(offset = 0) {
   const date = new Date();
@@ -137,18 +154,22 @@ const initial = {
   })),
 };
 const key = "chief-demo-v1";
-const pages = ["Today", "People", "1:1s", "Follow-ups", "Routines", "Playbook"];
-const icons = ["home", "team", "calendar", "flag", "grid", "library"];
-function demoAvatar(id, size = 32) {
-  return (
-    <img
-      className="portrait"
-      width={size}
-      height={size}
-      alt=""
-      src={"/" + id + ".jpg"}
-    />
-  );
+const nav = [
+  ["Manage", [["Home", "home"], ["People", "team"], ["1:1s", "calendar"], ["Follow-ups", "flag"]]],
+  ["Coach", [["Feedback studio", "chat"], ["Playbook", "library"]]],
+  ["Workspace", [["Routines", "grid"], ["Connections", "connections"]]],
+];
+const subtitles = {
+  People: "Goals, updates and open commitments for everyone you manage.",
+  "1:1s": "Prepare, hold and close the loop on every conversation.",
+  "Follow-ups": "Every commitment from your 1:1s, with an owner and a date.",
+  "Feedback studio": "Rehearse hard conversations with a realistic teammate, then get a debrief.",
+  Playbook: "Short, proven techniques to practise before you need them.",
+  Routines: "Choose what Performance OS prepares for you, and when.",
+  Connections: "Performance OS lives in Slack. Connect it to work where your team works.",
+};
+function demoAvatar(id, size = 32, name) {
+  return <Avatar name={name || "Alex Morgan"} size={size} />;
 }
 function Modal({ title, close, children, saving }) {
   const ref = useRef();
@@ -207,17 +228,8 @@ function App({
   const [sync, setSync] = useState("idle");
   const revision = useRef(space?.revision);
   function avatar(id, size = 32) {
-    if (!space) return demoAvatar(id, size);
-    const name = id === null ? manager : people[id].name;
-    return (
-      <span className="initials" style={{ width: size, height: size }}>
-        {name
-          .split(/\s+/)
-          .slice(0, 2)
-          .map((n) => n[0])
-          .join("")}
-      </span>
-    );
+    const name = id === null || id === 5 || !people[id] ? manager : people[id].name;
+    return <Avatar name={name} size={size} />;
   }
   const [data, setData] = useState(() =>
     space ? space.dashboard : JSON.parse(localStorage.getItem(key)) || initial,
@@ -231,7 +243,16 @@ function App({
   ) : (
     coach && <CoachEntry coach={coach} open={() => show("coach")} />
   );
-  const [page, setPage] = useState("Today");
+  const [page, setPage] = useState("Home");
+  const [pageOpts, setPageOpts] = useState({});
+  const [theme, cycleTheme] = useTheme();
+  const [booting, setBooting] = useState(true);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => {
+    // A brief skeleton, then a staggered entry, like opening a workspace.
+    const timer = setTimeout(() => setBooting(false), space ? 0 : 420);
+    return () => clearTimeout(timer);
+  }, []);
   const [panel, setPanel] = useState(
     slackOutcome
       ? { type: "connect", outcome: slackOutcome }
@@ -331,6 +352,11 @@ function App({
   const [warning, warn] = useState("");
   const { people, tasks, meetings } = data;
   const plan = reviewPlan(data, today, panel?.type);
+  const ai = React.useMemo(
+    () => createAI({ client, space, inbox, revision: () => revision.current }),
+    [space, inbox.pilot, inbox.serverCoach],
+  );
+  const digest = React.useMemo(() => slipping(data, plan.today), [data, plan.today]);
   const openTasks = tasks
     .filter((t) => !t.done)
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -368,8 +394,10 @@ function App({
     clearOutcome?.();
     setPanel(null);
   };
-  function go(where) {
-    setPage(where);
+  function go(where, opts = {}) {
+    setPage(where === "Today" ? "Home" : where);
+    setPageOpts(opts);
+    setMenu(false);
     close();
     toggle(false);
     window.scrollTo(0, 0);
@@ -619,18 +647,6 @@ function App({
       <p>Choose an owner and a date together. Check back at the next 1:1.</p>
     </>
   );
-  const slackButton = (
-    <button
-      className="sandbox outline"
-      onClick={() => {
-        toggle(false);
-        show(space ? "connect" : "slack");
-      }}
-    >
-      <Slack />
-      {space ? "Slack inbox" : "Slack sandbox"}
-    </button>
-  );
   if (sync === "failed")
     return (
       <article>
@@ -645,6 +661,56 @@ function App({
         <button onClick={reload}>Discard and reload</button>
       </article>
     );
+  const owner = space && space.companies.owner_id === space.manager_id;
+  const company = space?.companies.name || "Demo workspace";
+  const slackTitle = space ? "Slack inbox" : "Slack sandbox";
+  const dueNow = openTasks.filter((t) => t.date <= day());
+  const headline = dueNow.length
+    ? dueNow.length +
+      " follow-up" +
+      (dueNow.length === 1 ? "" : "s") +
+      (overdue ? (dueNow.length === 1 ? " needs" : " need") + " you today." : " due today.")
+    : next
+      ? "Your next 1:1 is with " + people[next.person].name.split(" ")[0] + "."
+      : people.length
+        ? "Your follow-ups are up to date."
+        : "Let’s set up your team.";
+  const dateLine = today.toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+  });
+  const row = (name, icon, onClick, extra = {}) => (
+    <button
+      key={name}
+      className="shell-row"
+      data-active={page === name && !extra.modal}
+      aria-current={page === name && !extra.modal ? "page" : undefined}
+      aria-label={extra.label}
+      onClick={() => {
+        toggle(false);
+        onClick ? onClick() : go(name);
+      }}
+    >
+      <span className="shell-row-icon">
+        <Pixel name={icon} />
+      </span>
+      <span className="rowText">{extra.text || name}</span>
+      {extra.count > 0 && (
+        <span className="count" aria-label={extra.count + " unread"}>
+          {extra.count}
+        </span>
+      )}
+    </button>
+  );
+  const prep = () =>
+    next ? prepare(next) : people.length ? show("new", 0) : show("add");
+  const homeShortcuts = [
+    ["P", "calendar", "Prep a 1:1", "A brief from your past notes and open commitments", future.length ? future.length + " upcoming" : null, () => (next ? show("prepbrief", next.person) : prep()), "blue"],
+    ["F", "chat", "Feedback studio", "Rehearse a hard conversation, then get a debrief", "4 scenarios", () => go("Feedback studio"), "amber"],
+    ["N", "notes", "Notes to follow-ups", "Paste 1:1 notes, get owners and dates", openTasks.length + " open", () => go("Follow-ups", { notes: true }), "green"],
+    ["W", "layers", "Weekly digest", "What’s slipping and what got done", digest.items.length ? digest.items.length + " to review" : null, () => show("digest"), "amber"],
+  ];
   return (
     <div
       inert={sync === "saving" ? "" : undefined}
@@ -657,105 +723,80 @@ function App({
         aria-label="Workspace navigation"
       >
         <div className="brand">
-          <span className="mark">
-            <i />
-            <i />
-            <i />
-          </span>
-          Chief of Staff
+          <Mascot size={28} />
+          <span>Performance OS</span>
           <button
             className="shell-icon-btn collapseRail"
             aria-label="Collapse sidebar"
+            title="Collapse sidebar"
             onClick={() => toggle(!hidden)}
           >
-            {art("grid")}
+            <PanelLeft />
           </button>
         </div>
-        {space ? (
-          <button
-            className="workspace"
-            aria-label="Switch workspace"
-            onClick={switchSpace}
-          >
-            <span>{space.companies.name[0]}</span>
-            <div>
-              <b>{space.companies.name}</b>
-              <small>
-                {space.companies.owner_id === space.manager_id
-                  ? "Company owner"
-                  : "Manager"}
-              </small>
-            </div>
-            <ChevronsUpDown />
-          </button>
-        ) : (
-          <div className="workspace">
-            <span>D</span>
-            <div>
-              <b>Demo workspace</b>
-              <small>Fictional team</small>
-            </div>
-          </div>
-        )}
-        <nav>
-          <h4 className="shell-label">Manage</h4>
-          {pages.map((name, i) => (
-            <React.Fragment key={name}>
-              {i === 4 && <h4 className="shell-label">Workspace</h4>}
-              <button
-                className="shell-row"
-                data-active={page === name}
-                aria-current={page === name ? "page" : undefined}
-                onClick={() => go(name)}
-              >
-                <span className="shell-row-icon">{art(icons[i])}</span>
-                {name}
-              </button>
-            </React.Fragment>
-          ))}
-          <button
-            className="shell-row"
-            onClick={() => {
-              toggle(false);
-              show(space ? "connect" : "slack");
-            }}
-          >
-            {art("connections")}
-            {space ? "Connections" : "Slack demo"}
-          </button>
-          {space && (
+        <div className="workspaceWrap">
+          {space ? (
             <button
-              className="shell-row"
-              aria-label="Notifications"
-              onClick={() => {
-                toggle(false);
-                show("inbox");
-              }}
+              className="workspace"
+              aria-label="Switch workspace"
+              onClick={switchSpace}
             >
-              {art("settings")}Notifications
-              {inbox.unread > 0 && (
-                <span className="count" aria-label={inbox.unread + " unread"}>
-                  {inbox.unread}
-                </span>
-              )}
+              <span className="wsMark">{space.companies.name[0]}</span>
+              <div>
+                <b>{space.companies.name}</b>
+                <small>{owner ? "Company owner" : "Manager"}</small>
+              </div>
+              <ChevronsUpDown />
+            </button>
+          ) : (
+            <button
+              className="workspace"
+              aria-label="Demo workspace options"
+              aria-expanded={menu}
+              onClick={() => setMenu(!menu)}
+            >
+              <span className="wsMark">D</span>
+              <div>
+                <b>Demo workspace</b>
+                <small>Fictional team</small>
+              </div>
+              <ChevronsUpDown />
             </button>
           )}
-          <h4 className="shell-label">{space ? "Access" : "Support"}</h4>
-          {space ? (
-            <>
-              <button className="shell-row" onClick={() => show("security")}>
-                {art("approval")}Security
-              </button>
-              {space.companies.owner_id === space.manager_id && (
-                <button className="shell-row" onClick={() => show("invite")}>
-                  {art("team")}Invite manager
-                </button>
+          {menu && !space && (
+            <WorkspaceMenu
+              close={() => setMenu(false)}
+              about={() => show("help")}
+              reset={() => show("reset")}
+              exitDemo={exitDemo}
+              people={people.length}
+            />
+          )}
+        </div>
+        <nav>
+          {nav.map(([group, items]) => (
+            <React.Fragment key={group}>
+              <h4 className="shell-label">{group}</h4>
+              {items.map(([name, icon]) =>
+                name === "Connections" && space
+                  ? row(name, icon, () => show("connect"), { modal: true })
+                  : row(name, icon),
               )}
+              {group === "Workspace" &&
+                space &&
+                row("Notifications", "bell", () => show("inbox"), {
+                  modal: true,
+                  label: "Notifications",
+                  count: inbox.unread,
+                })}
+            </React.Fragment>
+          ))}
+          {space && (
+            <>
+              <h4 className="shell-label">Access</h4>
+              {row("Security", "approval", () => show("security"), { modal: true })}
+              {owner && row("Invite manager", "invite", () => show("invite"), { modal: true })}
             </>
-          ) : (
-            <button className="shell-row" onClick={() => show("help")}>
-              {art("idea")}Help & demo
-            </button>
           )}
         </nav>
         <div className="bottom">
@@ -770,11 +811,21 @@ function App({
             </button>
             <button
               className="shell-icon-btn"
-              title="Weekly review"
+              title="Weekly digest"
               aria-label="Review this week"
               onClick={() => show("digest")}
             >
-              {art("calendar")}
+              <Pixel name="layers" />
+            </button>
+            <button
+              className="shell-icon-btn themeToggle"
+              title="Switch theme"
+              aria-label="Switch theme"
+              data-theme-mode={theme}
+              onClick={cycleTheme}
+            >
+              <Moon className="moon" />
+              <Sun className="sun" />
             </button>
             <button
               className="shell-icon-btn"
@@ -782,14 +833,14 @@ function App({
               aria-label="Routine settings"
               onClick={() => go("Routines")}
             >
-              {art("settings")}
+              <Pixel name="settings" />
             </button>
           </div>
           <div className="identity">
             {avatar(space ? null : 5, 32)}
             <div>
               <b>{manager}</b>
-              <small>{space?.companies.name || "Product Lead"}</small>
+              <small>{space?.companies.name || "Product Lead · Demo"}</small>
             </div>
             {(space || exitDemo) && (
               <button
@@ -821,201 +872,231 @@ function App({
         data-inset="true"
         inert={drawer ? "" : undefined}
       >
-        {page !== "Today" && (
-          <header>
-            <button
-              aria-label="Toggle navigation"
-              onClick={() => toggle(!hidden)}
-            >
-              <PanelLeft />
-            </button>
-            <span className="divider" />
-            {page}
-            {sync === "saving" && <small role="status">Saving…</small>}
-            {!space && slackButton}
-          </header>
-        )}
-        <article className={page === "Today" ? "dsh dsh-wrap" : undefined}>
-          {warning && <p role="alert">{warning}</p>}
-          {page !== "Today" &&
-            coach?.state?.reminder &&
-            !coach.state.completedAt &&
-            coachEntry}
-          {page === "Today" && space ? (
-            <ManagerToday
-              {...{
-                work,
-                inbox,
-                coachEntry,
-                today,
-                people,
-                tasks,
-                plan,
-                openTasks,
-                next,
-                past,
-                future,
-                show,
-                prepare,
-                label,
-                time,
-                taskList,
-                sync,
-              }}
-              toggleNav={() => toggle(!hidden)}
-              collapsed={hidden}
-            />
-          ) : page === "Today" ? (
-            <Today
-              coachEntry={coachEntry}
-              {...{
-                manager,
-                space,
-                today,
-                people,
-                tasks,
-                meetings,
-                plan,
-                openTasks,
-                visibleTasks,
-                due,
-                overdue,
-                next,
-                past,
-                go,
-                show,
-                prepare,
-                label,
-                time,
-                avatar,
-                taskList,
-                sync,
-              }}
-              toggleNav={() => toggle(!hidden)}
-              collapsed={hidden}
-              follow={() => {
-                setFilter("Open");
-                go("Follow-ups");
-              }}
-            />
-          ) : (
-            <>
-              <div className="line intro">
-                <h1>{page}</h1>
-                {["Routines", "Playbook"].includes(page) ? (
-                  <small>
-                    {space ? "Private workspace" : "Demo · This browser"}
-                  </small>
-                ) : page === "Follow-ups" && people.length ? (
-                  <button className="outline" onClick={() => show("task", 0)}>
-                    <Plus />
-                    Add follow-up
-                  </button>
-                ) : (
-                  pageButton
-                )}
-              </div>
-              {page === "People" && (
-                <>
-                  <input
-                    type="search"
-                    placeholder="Search your team"
-                    aria-label="Search your team"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                  />
-                  <div className="list">
-                    {people
-                      .filter((p) =>
-                        p.name
-                          .toLowerCase()
-                          .includes(search.trim().toLowerCase()),
-                      )
-                      .map((p) => (
-                        <button
-                          key={p.id}
-                          className="row"
-                          onClick={() => show("profile", p.id)}
-                        >
-                          {avatar(p.id, 40)}
-                          <span>
-                            <b>{p.name}</b>
-                            <small>{p.role}</small>
-                          </span>
-                          <ChevronRight />
-                        </button>
-                      ))}
-                    {!people.some((p) =>
-                      p.name
-                        .toLowerCase()
-                        .includes(search.trim().toLowerCase()),
-                    ) && <p>No matches</p>}
-                  </div>
-                </>
-              )}
-              {page === "1:1s" && (
-                <>
-                  <h3>Upcoming</h3>
-                  {future.length ? (
-                    future.map(meetingRow)
-                  ) : (
-                    <p>No upcoming meetings.</p>
-                  )}
-                  {past.length > 0 && (
-                    <>
-                      <h3>Awaiting outcome</h3>
-                      {past.map(meetingRow)}
-                    </>
-                  )}
-                  <h3>Completed</h3>
-                  {meetings.some((m) => m.finished) ? (
-                    meetings.filter((m) => m.finished).map(meetingRow)
-                  ) : (
-                    <p>Completed conversations will appear here.</p>
-                  )}
-                </>
-              )}
-              {page === "Follow-ups" && (
-                <>
-                  <div className="tabs">
-                    {["Open", "Completed"].map((f) => (
-                      <button
-                        key={f}
-                        className={filter === f ? "selected" : ""}
-                        onClick={() => setFilter(f)}
-                      >
-                        {f}
-                      </button>
-                    ))}
-                  </div>
-                  {taskList(
-                    filter === "Open" ? openTasks : tasks.filter((t) => t.done),
-                    filter === "Open",
-                  )}
-                </>
-              )}
-              {page === "Routines" && (
-                <Routines plan={plan} data={data} save={save} show={show} />
-              )}
-              {page === "Playbook" && (
-                <Playbook
-                  data={data}
-                  save={save}
-                  future={future}
-                  prepare={prepare}
-                  go={go}
-                />
-              )}
-              {page === "Playbook" &&
-                location.pathname === "/tools/coaching" &&
-                inbox.serverCoach &&
-                inbox.pilot &&
-                space.companies.owner_id === space.manager_id && (
-                  <CompareCoaching coach={inbox.coach} />
-                )}
-            </>
+        <div className="topbar">
+          <button
+            className="shell-icon-btn"
+            aria-label="Toggle navigation"
+            onClick={() => toggle(!hidden)}
+          >
+            {narrow ? <Menu /> : <PanelLeft />}
+          </button>
+          <span className="topBrand">
+            <Mascot size={22} />
+            Performance OS
+          </span>
+          {sync === "saving" && page !== "Home" && (
+            <small role="status">Saving…</small>
           )}
-        </article>
+        </div>
+        {booting ? (
+          <Skeleton />
+        ) : (
+          <article className={"page" + (page === "Home" ? " home" : "")} data-page={page}>
+            {warning && <p role="alert">{warning}</p>}
+            {page !== "Home" &&
+              coach?.state?.reminder &&
+              !coach.state.completedAt &&
+              coachEntry}
+            {page === "Home" ? (
+              <>
+                <Hero
+                  label="Home"
+                  eyebrow={
+                    <>
+                      <b>{space ? company : "Demo"}</b>
+                      <span aria-hidden>/</span>Home
+                      <em>
+                        <span aria-hidden>·</span> {dateLine}
+                      </em>
+                    </>
+                  }
+                  actions={
+                    <span className="heroActions">
+                      {sync === "saving" && (
+                        <span role="status" className="heroStatus">
+                          Saving…
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        className="heroIcon"
+                        aria-label={slackTitle}
+                        title={slackTitle}
+                        onClick={() => show(space ? "connect" : "slack")}
+                      >
+                        <SlackMark />
+                      </button>
+                    </span>
+                  }
+                >
+                  <h1 className="heroTitle" tabIndex={-1}>
+                    {greeting(today, manager)}
+                    <span>{headline}</span>
+                  </h1>
+                  <Composer
+                    {...{ people, show, go, prepare, ai, next }}
+                    snapshot={data}
+                    today={plan.today}
+                  />
+                </Hero>
+                {space ? (
+                  <>
+                    <ManagerToday
+                      embedded
+                      {...{
+                        work,
+                        inbox,
+                        coachEntry,
+                        today,
+                        people,
+                        tasks,
+                        plan,
+                        openTasks,
+                        next,
+                        past,
+                        future,
+                        show,
+                        prepare,
+                        label,
+                        time,
+                        taskList,
+                        sync,
+                      }}
+                      toggleNav={() => toggle(!hidden)}
+                      collapsed={hidden}
+                    />
+                    <div className="grid">
+                      <SlippingCard digest={digest} show={show} go={go} i={4} />
+                      <TeamCard people={people} openTasks={openTasks} show={show} label={label} i={5} />
+                    </div>
+                    <Shortcuts items={homeShortcuts} />
+                  </>
+                ) : (
+                  <Today
+                    coachEntry={coachEntry}
+                    {...{
+                      people,
+                      tasks,
+                      meetings,
+                      plan,
+                      openTasks,
+                      visibleTasks,
+                      due,
+                      overdue,
+                      next,
+                      past,
+                      future,
+                      go,
+                      show,
+                      prepare,
+                      label,
+                      time,
+                      taskList,
+                      digest,
+                    }}
+                    follow={() => {
+                      setFilter("Open");
+                      go("Follow-ups");
+                    }}
+                  />
+                )}
+              </>
+            ) : (
+              <>
+                <PageHead
+                  title={page}
+                  sub={subtitles[page]}
+                  eyebrow={
+                    ["Routines", "Playbook", "Feedback studio"].includes(page)
+                      ? space
+                        ? "Private workspace"
+                        : "Demo · This browser"
+                      : undefined
+                  }
+                >
+                  {page === "Follow-ups" && people.length ? (
+                    <button className="outline" onClick={() => show("task", 0)}>
+                      <Plus />
+                      Add follow-up
+                    </button>
+                  ) : page === "People" ? (
+                    addPerson
+                  ) : page === "1:1s" ? (
+                    pageButton
+                  ) : null}
+                </PageHead>
+                {page === "People" && (
+                  <PeoplePage
+                    {...{ people, meetings, openTasks, show, label, time, search, setSearch }}
+                    today={plan.today}
+                  />
+                )}
+                {page === "1:1s" && (
+                  <OneOnOnes {...{ future, past, meetings, people, prepare, show, label, time }} />
+                )}
+                {page === "Follow-ups" && (
+                  <>
+                    {people.length > 0 && (
+                      <NotesToFollowups
+                        key={pageOpts.notes ? "open" : "closed"}
+                        open={pageOpts.notes}
+                        {...{ ai, people, tasks, save }}
+                        snapshot={data}
+                        today={plan.today}
+                        onDone={() => setFilter("Open")}
+                      />
+                    )}
+                    <section className="card listCard rise" style={{ "--i": 2 }}>
+                      <div className="cardHead">
+                        <div className="tabs" role="tablist">
+                          {["Open", "Completed"].map((f) => (
+                            <button
+                              key={f}
+                              className={filter === f ? "selected" : ""}
+                              onClick={() => setFilter(f)}
+                            >
+                              {f}
+                              <span className="count">
+                                {f === "Open" ? openTasks.length : tasks.length - openTasks.length}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      {taskList(
+                        filter === "Open" ? openTasks : tasks.filter((t) => t.done),
+                        filter === "Open",
+                      )}
+                    </section>
+                  </>
+                )}
+                {page === "Feedback studio" && (
+                  <Studio ai={ai} initial={pageOpts.scenario} />
+                )}
+                {page === "Routines" && (
+                  <Routines plan={plan} data={data} save={save} show={show} />
+                )}
+                {page === "Playbook" && (
+                  <Playbook
+                    data={data}
+                    save={save}
+                    future={future}
+                    prepare={prepare}
+                    go={go}
+                  />
+                )}
+                {page === "Playbook" &&
+                  location.pathname === "/tools/coaching" &&
+                  inbox.serverCoach &&
+                  inbox.pilot &&
+                  owner && <CompareCoaching coach={inbox.coach} />}
+                {page === "Connections" && !space && (
+                  <ConnectionsPage openSandbox={() => show("slack")} />
+                )}
+              </>
+            )}
+          </article>
+        )}
       </main>
       {panel && (
         <Modal
@@ -1025,7 +1106,7 @@ function App({
             {
               security: "Security & access",
               drafts: "Private 1:1 prep",
-              digest: "Weekly review",
+              digest: "Weekly digest",
               add: "Add a direct report",
               invite: "Invite a manager",
               connect: "Connections",
@@ -1033,6 +1114,7 @@ function App({
               evidence: "Sample evidence",
               profile: "Team member",
               brief: meeting?.finished ? "Conversation recap" : "1:1 brief",
+              prepbrief: "AI prep brief",
               task: task ? "Edit follow-up" : "New follow-up",
               new: "New 1:1",
               slack: "Slack sandbox",
@@ -1069,6 +1151,15 @@ function App({
             />
           )}
           {panel.type === "coach" && coach && <CoachPanel coach={coach} />}
+          {panel.type === "prepbrief" && person && (
+            <PrepBrief
+              {...{ ai, meetings, prepare, show, inbox }}
+              snapshot={data}
+              person={person.id}
+              today={plan.today}
+              revision={revision.current}
+            />
+          )}
           {panel.type === "security" && space && (
             <Security
               client={client}
@@ -1081,7 +1172,22 @@ function App({
             <Drafts plan={plan} people={people} prepare={prepare} go={go} />
           )}
           {panel.type === "digest" && (
-            <Digest plan={plan} people={people} show={show} go={go} />
+            <>
+              <div className="digestLead">
+                <span className="eyebrow">
+                  <Pixel name="chart" /> What’s slipping
+                </span>
+                <p className="slipHead">{digest.headline}</p>
+                <p className="sub">{digest.summary}</p>
+                <SlipList
+                  digest={{ ...digest, items: digest.items.filter((item) => item.task === undefined) }}
+                  show={show}
+                  limit={6}
+                  quiet="No blockers, missed check-ins or stale goals."
+                />
+              </div>
+              <Digest plan={plan} people={people} show={show} go={go} />
+            </>
           )}
           {panel.type === "add" && (
             <form
@@ -1443,6 +1549,18 @@ function App({
                         Suggest a new opening
                       </button>
                     )}
+                    <ToneCheck
+                      compact
+                      ai={ai}
+                      read={() => document.querySelector("dialog textarea[name=brief]")?.value || ""}
+                      onUse={(text) => {
+                        const field = document.querySelector("dialog textarea[name=brief]");
+                        if (field) {
+                          field.value = text;
+                          field.focus();
+                        }
+                      }}
+                    />
                     {inbox.pilot ? (
                       <Assistant
                         {...{ inbox, meeting }}
@@ -1677,6 +1795,64 @@ function App({
             </form>
           )}
         </Modal>
+      )}
+    </div>
+  );
+}
+function Skeleton() {
+  return (
+    <div className="skeleton" aria-busy="true">
+      <span className="sk hero" />
+      <div className="skRow">
+        <span className="sk" />
+        <span className="sk" />
+      </div>
+      <p className="skLabel" role="status">
+        Loading your workspace…
+      </p>
+    </div>
+  );
+}
+function WorkspaceMenu({ close, about, reset, exitDemo, people }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const away = (e) => {
+      if (!ref.current?.contains(e.target) && !e.target.closest(".workspace")) close();
+    };
+    const key = (e) => e.key === "Escape" && close();
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key);
+    ref.current?.querySelector("button")?.focus();
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", key);
+    };
+  }, []);
+  return (
+    <div className="popover pop" ref={ref} role="menu" aria-label="Demo workspace">
+      <div className="popHero">
+        <span className="wsMark">D</span>
+        <div>
+          <b>Demo workspace</b>
+          <span className="popChips">
+            <span>Fictional team</span>
+            <span>{people} people</span>
+          </span>
+        </div>
+      </div>
+      <p className="popNote">
+        <Lock /> Everything stays in this browser. Nothing is sent to Slack or your team.
+      </p>
+      <button role="menuitem" onClick={() => { close(); about(); }}>
+        <Info /> About this demo
+      </button>
+      <button role="menuitem" onClick={() => { close(); reset(); }}>
+        <RefreshCcw /> Reset demo
+      </button>
+      {exitDemo && (
+        <button role="menuitem" onClick={() => { close(); exitDemo(); }}>
+          <LogOut /> Exit demo
+        </button>
       )}
     </div>
   );

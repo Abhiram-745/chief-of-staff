@@ -7,10 +7,10 @@
   margin-top: 18px;
   border: 1px solid var(--line);
   border-radius: 16px;
-  background: #f7f9ff;
+  background: var(--surface-2);
 }
 .coachEntry button:hover {
-  background: #eff3ff;
+  background: var(--accent-softer);
 }
 .coachEntry button > span {
   min-width: 0;
@@ -33,7 +33,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: #40517a;
+  color: var(--ink-2);
   font-size: 13px;
   font-weight: 550;
 }
@@ -48,7 +48,7 @@
 }
 .coachBox {
   border-radius: 15px;
-  background: #f6f8fc;
+  background: var(--surface-2);
   padding: 14px;
   margin: 14px 0;
 }
@@ -128,14 +128,14 @@
 }
 .privateInbox [data-unread="true"] {
   box-shadow: inset 3px 0 var(--blue);
-  background: #f3f6ff;
+  background: var(--accent-softer);
 }
 .privateInbox [data-unread="true"] > small:first-child b {
   color: var(--blue);
 }
 .privateInbox .inboxSuccess {
-  background: #edf8f3;
-  color: #166146;
+  background: var(--green-soft);
+  color: var(--green-ink);
   border-radius: 10px;
   padding: 10px 14px;
 }
@@ -150,17 +150,17 @@
 .deliverySettings {
   overflow-wrap: anywhere;
   margin: 16px 0;
-  border: 1px solid #dce5f6;
+  border: 1px solid var(--accent-line);
   border-radius: 14px;
   padding: 15px;
-  background: #f6f9ff;
+  background: var(--surface-2);
 }
 .pilotCompare {
   background: white;
 }
 .pilotCompare summary,
 .deliverySettings summary {
-  color: #224eaf;
+  color: var(--accent-ink);
   cursor: pointer;
   font-weight: 600;
 }
@@ -181,7 +181,7 @@
   min-height: 40px;
 }
 .pilotAssist .coachByline {
-  color: #234da3;
+  color: var(--accent-ink);
   font-weight: 600;
 }
 .pilotAssist details {
@@ -195,17 +195,17 @@
   margin: 12px 0;
 }
 .pilotSuggestion p {
-  color: #3c4864;
+  color: var(--ink-2);
   margin: 4px 0 12px;
 }
 .pilotLabel {
   display: block;
-  color: #2353ba;
+  color: var(--accent-ink);
   font-weight: 600;
   margin-bottom: 12px;
 }
 .pilotLabel[data-source="demo"] {
-  color: #934800;
+  color: var(--amber-ink);
 }
 .pilotTimes {
   display: grid;

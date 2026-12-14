@@ -1,3 +1,4 @@
+import { Mascot } from "./Pixel.jsx";
 import { startTool, calendarHint } from "./coach/tools.js";
 import {
   SetupSteps,
@@ -225,12 +226,8 @@ function Shell({ children, landing }) {
     <div className={landing ? "account accountLanding" : "account"}>
       <section>
         <div className="brand">
-          <span className="mark">
-            <i />
-            <i />
-            <i />
-          </span>
-          Chief of Staff
+          <Mascot size={30} />
+          Performance OS
         </div>
         {children}
       </section>

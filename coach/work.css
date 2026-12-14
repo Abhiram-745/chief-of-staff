@@ -1,5 +1,5 @@
 .managerDay {
-  --sub: #596275;
+  --sub: var(--muted);
   width: min(100%, 888px);
   margin: 0 auto;
   padding: clamp(22px, 4vw, 46px) 0 30px;
@@ -44,11 +44,11 @@ dialog :is(button, a, summary):focus-visible {
   min-width: 38px;
 }
 .dayBar .navTrigger:hover {
-  background: #f4f6fa;
+  background: var(--surface-2);
 }
 .daySearch {
-  color: #505a71;
-  border: 1px solid #dde1eb;
+  color: var(--ink-2);
+  border: 1px solid var(--accent-line);
   border-radius: 11px;
   margin-left: auto;
   padding: 8px 12px;
@@ -61,7 +61,7 @@ dialog :is(button, a, summary):focus-visible {
   max-width: none;
 }
 .dayComposer .dsh-ask-shell {
-  background: #f2f5fc;
+  background: var(--surface-2);
 }
 .dayComposer .dsh-ask-hint {
   color: var(--sub);
@@ -79,20 +79,20 @@ dialog :is(button, a, summary):focus-visible {
   padding: 2px 6px;
   text-align: center;
   font-weight: 550;
-  color: #505b70;
+  color: var(--ink-2);
   font-size: 12px;
   border-radius: 7px;
-  background: #f1f3f7;
+  background: var(--hover);
   letter-spacing: normal;
 }
 .todaySection:has(.attentionCard, .taskSoon) h2 span {
-  background: #fff0db;
-  color: #8d4806;
+  background: var(--amber-soft);
+  color: var(--amber-ink);
 }
 .todayRows {
-  border: 1px solid #e3e6ee;
+  border: 1px solid var(--line);
   border-radius: 16px;
-  box-shadow: 0 2px 3px #28396c04;
+  box-shadow: 0 2px 3px transparent;
 }
 .todayRows:has(.attentionCard) {
   box-shadow: var(--dsh-shadow);
@@ -132,11 +132,11 @@ dialog :is(button, a, summary):focus-visible {
 }
 .agendaRow > svg,
 .dayState > svg {
-  color: #808aa0;
+  color: var(--faint);
 }
 .dayState > .lucide-circle-check,
 .agendaRow > .lucide-circle-check {
-  color: #248061;
+  color: var(--green-ink);
 }
 .agendaRow strong,
 .dayState button,
@@ -154,11 +154,11 @@ dialog :is(button, a, summary):focus-visible {
 }
 .dayState button.outline {
   background: white;
-  border: 1px solid #cbd6f7;
+  border: 1px solid var(--accent-line);
   border-radius: 10px;
 }
 .dayState button.outline:hover {
-  background: #edf2ff;
+  background: var(--accent-softer);
 }
 .dayState b,
 .agendaRow b {
@@ -166,7 +166,7 @@ dialog :is(button, a, summary):focus-visible {
   font-size: 15px;
   font-weight: 560;
   letter-spacing: -0.012em;
-  color: #161b26;
+  color: var(--ink);
 }
 .dayState small,
 .agendaRow small,
@@ -174,7 +174,7 @@ dialog :is(button, a, summary):focus-visible {
 .workTool small,
 .workReview small {
   display: block;
-  color: #596275;
+  color: var(--muted);
   font-size: 13px;
   font-weight: 400;
   margin: 3px 0 0;
@@ -187,7 +187,7 @@ dialog :is(button, a, summary):focus-visible {
   overflow: hidden;
 }
 .dayState.setupNudge {
-  background: linear-gradient(105deg, #f4f7ff, #fff);
+  background: linear-gradient(105deg, var(--accent-softer), var(--surface));
   padding-block: 22px;
 }
 .setupNudge svg.pythe-3d-icon {
@@ -214,19 +214,19 @@ dialog :is(button, a, summary):focus-visible {
   font-weight: 550;
   font-size: 12px;
   padding: 3px 9px;
-  background: #fff1d8;
-  color: #854800;
+  background: var(--amber-soft);
+  color: var(--amber-ink);
   border-radius: 8px;
 }
 .flag.overdue {
-  background: #ffede9;
-  color: #a6351e;
+  background: var(--red-soft);
+  color: var(--red-ink);
 }
 .sourceLink {
   margin-left: auto;
   gap: 3px;
   border-radius: 4px;
-  color: #274cba;
+  color: var(--accent-ink);
   font-weight: 550;
   font-size: 13px;
   text-decoration: none;
@@ -261,17 +261,17 @@ dialog :is(button, a, summary):focus-visible {
 }
 .attentionCard p,
 .workReview p {
-  color: #424b5d;
+  color: var(--ink-2);
   margin: 12px 0;
 }
 .actionLine {
   justify-content: space-between;
-  border-top: 1px solid #ebedf3;
+  border-top: 1px solid var(--line);
   padding-top: 14px;
 }
 .workAdvice {
   gap: 9px;
-  color: #2e3d6c;
+  color: var(--ink-2);
   font-weight: 500;
   letter-spacing: -0.01em;
 }
@@ -310,7 +310,7 @@ dialog :is(button, a, summary):focus-visible {
 .workReview .workAdvice {
   padding: 10px 12px;
   border-radius: 10px;
-  background: #f3f6ff;
+  background: var(--accent-softer);
 }
 .workReview textarea {
   line-height: 1.55;
@@ -334,7 +334,7 @@ dialog :is(button, a, summary):focus-visible {
   place-items: center;
   width: 20px;
   height: 20px;
-  background: #d93e2e;
+  background: var(--red);
   color: white;
   border-radius: 6px;
 }
@@ -346,7 +346,7 @@ dialog :is(button, a, summary):focus-visible {
 .workUnavailable {
   margin-top: 12px;
   padding: 8px 13px;
-  background: #f5f7fc;
+  background: var(--surface-2);
   border-radius: 10px;
 }
 .workUnavailable p {
@@ -354,14 +354,14 @@ dialog :is(button, a, summary):focus-visible {
 }
 .workUnavailable button {
   padding-left: 0;
-  color: #274cba;
+  color: var(--accent-ink);
 }
 .workAdvice b {
   font-weight: 600;
 }
 .flag.slipped {
-  background: #eeecff;
-  color: #453999;
+  background: var(--accent-soft);
+  color: var(--ink-2);
 }
 .riskLine .sourceLink {
   flex-shrink: 0;
@@ -377,7 +377,7 @@ dialog :is(button, a, summary):focus-visible {
 }
 .workReview .workAdvice small {
   font-weight: 460;
-  color: #415985;
+  color: var(--ink-2);
 }
 .workTool > p small + small {
   margin-top: 4px;
@@ -404,7 +404,7 @@ dialog :is(button, a, summary):focus-visible {
   margin: 0 0 0 auto;
   line-height: 1;
   font-size: 12px;
-  background: #f3f5fa;
+  background: var(--surface-2);
   border-radius: 5px;
   padding: 5px 8px;
 }
@@ -415,7 +415,7 @@ dialog :is(button, a, summary):focus-visible {
   margin-top: 14px;
 }
 .workTool .disconnect {
-  color: #9d341d;
+  color: var(--red-ink);
 }
 .setupSteps {
   list-style: none;
@@ -426,7 +426,7 @@ dialog :is(button, a, summary):focus-visible {
 }
 .setupSteps li {
   flex: 1;
-  color: #616b80;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 500;
   gap: 6px;
@@ -441,8 +441,8 @@ dialog :is(button, a, summary):focus-visible {
   justify-content: center;
 }
 .setupSteps [data-complete="true"] span {
-  background: #e7f6ee;
-  color: #13734f;
+  background: var(--green-soft);
+  color: var(--green-ink);
   border-color: transparent;
 }
 .setupSteps svg {
@@ -612,9 +612,9 @@ dialog :is(button, a, summary):focus-visible {
   margin: 1px 0;
 }
 .projectReady {
-  color: #146749;
+  color: var(--green-ink);
   font-size: 13px;
-  background: #f0f9f4;
+  background: var(--green-soft);
   border-radius: 10px;
   margin: 0 0 10px;
   padding: 10px 12px;
@@ -674,8 +674,8 @@ dialog :is(button, a, summary):focus-visible {
   margin-top: clamp(14px, 3vw, 32px);
   padding: 16px 20px;
   border-radius: 16px;
-  background: #f4f7ff;
-  border: 1px solid #dce5fc;
+  background: var(--accent-softer);
+  border: 1px solid var(--accent-line);
 }
 .sampleTitle,
 .sampleActions,
@@ -694,7 +694,7 @@ dialog :is(button, a, summary):focus-visible {
 }
 .sampleTitle a,
 .sampleLink a {
-  color: #2148c4;
+  color: var(--accent-ink);
   font-size: 14px;
   font-weight: 550;
   text-decoration: none;
@@ -712,7 +712,7 @@ dialog :is(button, a, summary):focus-visible {
 .sampleTitle a:focus-visible,
 .sampleActions select:focus-visible,
 .sampleEvidence summary:focus-visible {
-  outline: 2px solid #2a4ee1;
+  outline: 2px solid var(--accent-ink);
   outline-offset: 3px;
 }
 .sampleTitle a svg {
@@ -722,7 +722,7 @@ dialog :is(button, a, summary):focus-visible {
 .sampleLink p {
   font-size: 14px;
   line-height: 1.5;
-  color: #4c5771;
+  color: var(--ink-2);
   margin: 4px 0 10px;
 }
 .sampleLink {
@@ -741,15 +741,15 @@ dialog :is(button, a, summary):focus-visible {
   width: min(242px, 100%);
   min-width: 0;
   padding: 9px 30px 9px 10px;
-  border: 1px solid #c8d4ef;
+  border: 1px solid var(--accent-line);
   border-radius: 10px;
   margin: 0;
-  color: #1d2f57;
+  color: var(--ink);
   background-color: white;
 }
 .sampleActions button {
   font-size: 14px;
-  color: #455379;
+  color: var(--ink-2);
   white-space: nowrap;
 }
 .sampleActions svg {
@@ -758,7 +758,7 @@ dialog :is(button, a, summary):focus-visible {
 .sampleResult:not(:empty) {
   margin: 12px auto 0;
   font-size: 14px;
-  color: #126346;
+  color: var(--green-ink);
 }
 .standaloneSample .managerDay {
   padding-top: 24px;
@@ -766,11 +766,11 @@ dialog :is(button, a, summary):focus-visible {
 .sampleEvidence,
 .taskEvidence {
   font-size: 14px;
-  color: #445375;
+  color: var(--ink-2);
 }
 .sampleEvidence summary {
   cursor: pointer;
-  color: #2149c4;
+  color: var(--accent-ink);
   width: fit-content;
   padding-block: 6px;
 }
@@ -786,14 +786,14 @@ dialog :is(button, a, summary):focus-visible {
 }
 .taskEvidence dd {
   margin: 0;
-  color: #1c2944;
+  color: var(--ink);
   font-weight: 550;
 }
 .taskEvidence h3 {
-  color: #1b2438;
+  color: var(--ink);
 }
 .fictionalTag {
-  color: #3a507e;
+  color: var(--ink-2);
   font-size: 13px;
   margin: 9px 0 0;
 }

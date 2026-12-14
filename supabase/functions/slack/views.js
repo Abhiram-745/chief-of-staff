@@ -1,4 +1,12 @@
-import { flowBlocks, performanceHome, reportBlocks } from "./home.js";
+import {
+  dot,
+  flowBlocks,
+  footer,
+  intro,
+  performanceHome,
+  plural,
+  reportBlocks,
+} from "./home.js";
 import { playbook } from "../_shared/pilot.js";
 
 // All user and model text goes into plain_text. Block IDs, actions and URLs
@@ -164,68 +172,121 @@ function nextStep(data) {
       "Add a person, a goal and a 1:1 on the dashboard. Then come back here for private coaching.",
   };
 }
-export function menu(s, data, home = false) {
+const nextButtons = {
+  inbox: "Open inbox",
+  notes: "Record outcome",
+  prep: "Prep a 1:1",
+  review: "Review follow-ups",
+};
+function summary(data) {
+  if (data.overdue)
+    return (
+      plural(data.overdue, "follow-up") +
+      (data.overdue === 1 ? " needs" : " need") +
+      " you today."
+    );
+  if (data.followThrough) return "A recent 1:1 still needs an outcome.";
+  if (data.briefReady) return "Your next 1:1 brief is ready.";
+  if (data.soon) return "You have a 1:1 in the next 24 hours.";
+  if (data.work?.count)
+    return (
+      plural(data.work.count, "project commitment") +
+      (data.work.count === 1 ? " needs" : " need") +
+      " a look."
+    );
+  if (data.unread)
+    return plural(data.unread, "private update") + " waiting for you.";
+  if (data.open)
+    return plural(data.open, "open follow-up") + ". Nothing overdue.";
+  return "You’re all caught up.";
+}
+// The pieces Home, the /chief window and DMs share. Exactly one primary
+// button: project work first, then the coaching next step.
+function parts(s, data) {
   const next = nextStep(data);
-  const blocks = !data
-    ? setup(s.origin)
-    : [
-        header("Your chief of staff"),
-        context("Private · Only you"),
-        ...(data.work?.stale
-          ? [
-              section(
-                "Project updates are delayed. Check Connections on your dashboard before acting.",
-              ),
-              divider,
-            ]
-          : data.work?.first
-            ? [
-                section(
-                  data.work.count === 1
-                    ? "One project commitment needs attention."
-                    : data.work.count + " project commitments need attention.",
-                ),
-                actions(
-                  button(
-                    "work_review",
-                    "Review next task",
-                    data.work.first,
-                    true,
-                  ),
-                ),
-                divider,
-              ]
-            : []),
-        section(next.label),
-        actions(
-          button("prep", choice("prep"), {}, next.id === "prep"),
-          button("rehearse", choice("rehearse")),
+  const work = data.work?.first;
+  const action = work
+    ? button("work_review", "Review next task", data.work.first, true)
+    : next.id === "dashboard"
+      ? { ...dashboard(s.origin), style: "primary" }
+      : button(next.id, nextButtons[next.id], {}, true);
+  return {
+    summary: summary(data),
+    next: [
+      header("Do this next"),
+      section(
+        work
+          ? data.work.count === 1
+            ? "One project commitment needs attention."
+            : data.work.count + " project commitments need attention."
+          : next.label,
+      ),
+      actions(action),
+    ],
+    review: button("review", "Review follow-ups"),
+    quick: actions(
+      button("prep", "Prep a 1:1"),
+      button("rehearse", choice("rehearse")),
+      button("notes", "Notes → follow-ups"),
+      button("inbox", "Inbox & digests"),
+    ),
+    tools: (inbox) =>
+      actions(
+        inbox && button("inbox", "Open inbox"),
+        button("refresh", "Refresh"),
+        dashboard(s.origin),
+      ),
+  };
+}
+export function menu(s, data, home = false) {
+  let blocks;
+  if (!data) blocks = setup(s.origin);
+  else {
+    const p = parts(s, data);
+    const slipping = [
+      data.overdue &&
+        dot.attention + " " + plural(data.overdue, "overdue follow-up"),
+      data.followThrough && dot.attention + " A recent 1:1 has no outcome yet",
+      data.work?.stale &&
+        dot.attention +
+          " Project updates are delayed. Check Connections on your dashboard before acting.",
+      data.unread &&
+        dot.scheduled +
+          " " +
+          data.unread +
+          " unread private update" +
+          (data.unread === 1 ? "" : "s"),
+    ].filter(Boolean);
+    blocks = [
+      ...intro(p.summary, data.preferences, data.today),
+      ...p.next,
+      header("Your 1:1s"),
+      section(
+        data.upcoming
+          ? dot.scheduled +
+              " " +
+              plural(data.upcoming, "open 1:1") +
+              (data.soon ? " · one in the next 24 hours" : "")
+          : "No 1:1s scheduled. Add one on your dashboard.",
+      ),
+      header("What’s slipping"),
+      {
+        ...section(
+          (slipping.length
+            ? slipping.join("\n")
+            : dot.done + " Nothing slipping. You’re on track.") +
+            (data.open
+              ? "\n" + plural(data.open, "open follow-up") + " in total"
+              : ""),
         ),
-        actions(
-          button("notes", choice("notes"), {}, next.id === "notes"),
-          button("review", "Review follow-ups", {}, next.id === "review"),
-        ),
-        divider,
-        header("Follow-through"),
-        section(
-          (data.unread ? data.unread + " unread" : "You’re up to date") +
-            " · " +
-            data.open +
-            " open follow-ups",
-        ),
-        context(
-          data.preferences.paused
-            ? "Inbox deliveries paused. You can still ask for help."
-            : data.preferences.zone
-              ? "Private reminders · " + data.preferences.zone
-              : "Set a time zone under Notifications on your dashboard.",
-        ),
-        actions(
-          button("inbox", "Open private inbox", {}, next.id === "inbox"),
-          button("refresh", "Refresh"),
-          dashboard(s.origin),
-        ),
-      ];
+        accessory: p.review,
+      },
+      p.quick,
+      divider,
+      footer(),
+      p.tools(false),
+    ];
+  }
   return home
     ? { type: "home", blocks }
     : modal("Chief of Staff", blocks, data && scope(s, data));
@@ -243,7 +304,7 @@ export async function homeView(s, data) {
     s.dashboardLink("connections"),
   ]);
   if (!(await s.read("guard"))) return menu(s, null, true);
-  return performanceHome(s, base, records, health, calendar, {
+  return performanceHome(s, parts(s, data), records, health, calendar, {
     prefs: data.preferences,
     home: data,
     settings,

@@ -2,9 +2,19 @@ import { flows, toolNames, toolState } from "../_shared/flows.js";
 import { healthLines } from "./coaching.js";
 import { button, buttons, hint, plain, section } from "./flow-cards.js";
 
-const header = (text) => ({ type: "header", text: plain(text) });
+// Home mirrors the web Home: a greeting, one next step, today's 1:1s, what is
+// slipping, quick actions and a privacy footer. Slack caches Home, so it shows
+// counts and meeting times only. Names and work details open privately.
+const header = (text) => ({ type: "header", text: plain(text.slice(0, 150)) });
+const divider = { type: "divider" };
+// Code-generated text only (numbers, times, fixed copy). Never names or
+// model output, which stay in plain_text.
+const code = (text) => ({
+  type: "section",
+  text: { type: "mrkdwn", text, verbatim: true },
+});
 const line = (text, accessory) => ({
-  ...section(text),
+  ...(typeof text === "string" ? section(text) : text),
   ...(accessory && { accessory }),
 });
 const jump = (text, url) => ({ ...button("source", text, {}), url });
@@ -14,6 +24,64 @@ const ref = (s, item, extra) => ({
   version: item.version,
   ...extra,
 });
+export const plural = (n, one, many = one + "s") =>
+  n + " " + (n === 1 ? one : many);
+export const dot = { attention: "🟠", scheduled: "🔵", done: "✅" };
+const row = (n) => "`" + String(n).padStart(2, "0") + "`";
+
+function local(zone, options, at = new Date()) {
+  try {
+    return new Intl.DateTimeFormat("en-GB", {
+      timeZone: zone || "UTC",
+      ...options,
+    }).format(at);
+  } catch {
+    return null;
+  }
+}
+const dayOf = (zone, at) =>
+  local(zone, { year: "numeric", month: "2-digit", day: "2-digit" }, at)
+    ?.split("/")
+    .reverse()
+    .join("-");
+const clock = (zone, at) =>
+  local(zone, { hour: "2-digit", minute: "2-digit" }, new Date(at));
+
+export function greeting(zone) {
+  const hour =
+    zone && Number(local(zone, { hour: "numeric", hourCycle: "h23" }));
+  if (!zone || !Number.isFinite(hour)) return "Welcome back.";
+  if (hour >= 5 && hour < 12) return "Good morning.";
+  if (hour >= 12 && hour < 18) return "Good afternoon.";
+  return "Good evening.";
+}
+// The greeting block: a heavy headline, a lighter summary and the date.
+export function intro(summary, prefs = {}, today) {
+  const date =
+    today && /^\d{4}-\d{2}-\d{2}$/.test(today)
+      ? local(
+          "UTC",
+          { weekday: "long", day: "numeric", month: "long" },
+          new Date(today + "T12:00:00Z"),
+        )
+      : null;
+  return [
+    header(greeting(prefs.zone)),
+    hint(summary),
+    hint(
+      prefs.zone
+        ? [date, prefs.zone, prefs.paused ? "Deliveries paused" : null]
+            .filter(Boolean)
+            .join("  ·  ")
+        : "Set a time zone under Notifications on your dashboard.",
+    ),
+  ];
+}
+export const footer = () =>
+  hint(
+    "Only you can see this. Nothing is sent to your team without your review.",
+  );
+
 export function flowBlocks(s, records, preferences, settings) {
   const blocks = [
     header("Flows"),
@@ -34,13 +102,14 @@ export function flowBlocks(s, records, preferences, settings) {
   for (const key of Object.keys(flows)) {
     const f = records.flows.find((x) => x.kind === key);
     if (!f) continue;
+    const state = f.enabled
+      ? preferences.paused
+        ? "Paused"
+        : dot.scheduled + " On"
+      : "Off";
     blocks.push(
       line(
-        flows[key].title +
-          " · " +
-          flows[key].when +
-          "\n" +
-          (f.enabled ? (preferences.paused ? "Paused" : "On") : "Off"),
+        flows[key].title + "\n" + flows[key].when + "  ·  " + state,
         button("toggle", f.enabled ? "Turn off" : "Turn on", {
           link: s.link,
           kind: f.kind,
@@ -64,7 +133,13 @@ export function reportBlocks(s, { people, signals }, zone) {
       const name = people.find((p) => p.id === item.report)?.name;
       blocks.push(
         line(
-          [name, item.evidence[0]?.title, item.why].filter(Boolean).join("\n"),
+          [
+            name && dot.attention + " " + name,
+            item.evidence[0]?.title,
+            item.why,
+          ]
+            .filter(Boolean)
+            .join("\n"),
           button("draft", item.draft ? "Edit draft" : "Review", ref(s, item)),
         ),
       );
@@ -96,35 +171,52 @@ export function reportBlocks(s, { people, signals }, zone) {
     hour: "2-digit",
     minute: "2-digit",
   });
+  const number = (i) => String(i + 1).padStart(2, "0") + "  ";
   if (future.length) {
     blocks.push(header("Upcoming 1:1s"));
-    for (const m of future)
+    future.forEach((m, i) =>
       blocks.push(
         line(
-          m.name + " · " + fmt.format(new Date(m.start)),
+          number(i) + m.name + " · " + fmt.format(new Date(m.start)),
           button("prep", "Prep", ref(s, m, { meeting: true })),
         ),
-      );
+      ),
+    );
   }
   if (recent.length) {
     blocks.push(header("Did you meet?"));
-    for (const m of recent)
+    recent.forEach((m, i) =>
       blocks.push(
         line(
-          m.name + " · " + fmt.format(new Date(m.start)),
+          number(i) +
+            m.name +
+            " · " +
+            fmt.format(new Date(m.start)) +
+            "\n" +
+            dot.attention +
+            " No outcome yet",
           button("capture", "Capture notes", ref(s, m, { meeting: true })),
         ),
-      );
+      ),
+    );
   }
   const tasks = people
     .flatMap((p) => p.commitments.map((c) => ({ ...c, name: p.name })))
     .sort((a, b) => a.date.localeCompare(b.date));
   if (tasks.length) {
+    const today = dayOf(zone);
     blocks.push(header("Open commitments"));
     for (const t of tasks.slice(0, 5))
       blocks.push(
         line(
-          t.text + "\n" + (t.owner === "Me" ? "You" : t.name) + " · " + t.date,
+          t.text +
+            "\n" +
+            (t.owner === "Me" ? "You" : t.name) +
+            " · " +
+            t.date +
+            (today && t.date < today
+              ? "  ·  " + dot.attention + " Overdue"
+              : ""),
           t.source === "dashboard"
             ? null
             : button("complete", "Mark done", ref(s, { ...t, version: t.id })),
@@ -134,76 +226,162 @@ export function reportBlocks(s, { people, signals }, zone) {
   return blocks;
 }
 
-export function performanceHome(s, menu, records, health, calendar, links) {
-  const { people, signals, connections } = records;
-  const actions = menu.blocks.filter(
-    (b) =>
-      b.type === "actions" &&
-      b.elements.some((e) =>
-        ["prep", "notes", "inbox", "work_review"].includes(e.action_id),
-      ),
-  );
-  const blocks = [header("Performance OS"), hint("Your private workspace")];
-  if (records.manager) {
-    if (
-      menu.blocks.some(
-        (b) =>
-          b.type === "actions" &&
-          b.elements.some((e) => e.action_id === "work_review"),
-      )
-    )
-      blocks.push(
-        ...actions.filter((b) => b.elements[0]?.action_id === "work_review"),
-      );
-    const open = signals.filter((x) => ["new", "sent"].includes(x.state));
-    if (open.length)
-      blocks.push(
-        line(
-          open.length + " work signals to review",
-          button("draft", "Review next", ref(s, open[0])),
-        ),
-      );
-    const dates = people
-      .flatMap((p) => p.meetings)
-      .filter((m) => Date.parse(m.start) > Date.now())
-      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
-    const count = people.reduce((n, p) => n + p.commitments.length, 0);
+// Home lists times and counts only. `parts` are the shared /chief pieces
+// built in views.js (next step, review and quick-action buttons).
+function todayBlocks(s, people, zone, today) {
+  const now = Date.now();
+  const meetings = people
+    .flatMap((p) => p.meetings)
+    .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const todays = meetings
+    .filter((m) => dayOf(zone, new Date(m.start)) === today)
+    .slice(0, 6);
+  const blocks = [header("Today’s 1:1s")];
+  todays.forEach((m, i) => {
+    const ended = Date.parse(m.end) <= now;
+    const live = !ended && Date.parse(m.start) <= now;
     blocks.push(
-      header("Direct reports"),
       line(
-        people.length + " direct reports · " + count + " open commitments",
-        button("reports", "View privately", { link: s.link }),
+        code(
+          row(i + 1) +
+            "   " +
+            clock(zone, m.start) +
+            "–" +
+            clock(zone, m.end) +
+            "   " +
+            (ended
+              ? dot.attention + " Needs an outcome"
+              : live
+                ? dot.scheduled + " In progress"
+                : dot.scheduled + " Scheduled"),
+        ),
+        ended
+          ? button("capture", "Capture notes", ref(s, m, { meeting: true }))
+          : button("prep", "Prep", ref(s, m, { meeting: true })),
       ),
     );
-    if (dates.length) {
-      const when = new Intl.DateTimeFormat("en-GB", {
-        timeZone: links.prefs.zone || "UTC",
+  });
+  const next = meetings.find(
+    (m) => Date.parse(m.start) > now && !todays.includes(m),
+  );
+  if (!todays.length) blocks.push(hint("Nothing on your calendar today."));
+  if (next && !todays.length) {
+    const when = local(
+      zone,
+      {
+        weekday: "short",
         day: "numeric",
         month: "short",
         hour: "2-digit",
         minute: "2-digit",
-      }).format(new Date(dates[0].start));
-      blocks.push(
-        line(
-          "Next 1:1 · " + when,
-          button("prep", "Prep", ref(s, dates[0], { meeting: true })),
-        ),
-      );
-    }
+      },
+      new Date(next.start),
+    );
     blocks.push(
-      ...actions.filter((b) =>
-        b.elements.some((e) => ["prep", "notes"].includes(e.action_id)),
+      line(
+        "Next 1:1 · " + when,
+        button("prep", "Prep", ref(s, next, { meeting: true })),
       ),
     );
-    if (links.home.unread)
-      blocks.push(
-        hint(
-          links.home.unread +
-            " unread private update" +
-            (links.home.unread === 1 ? "" : "s"),
-        ),
-      );
   }
+  return { blocks, todays };
+}
+
+export function performanceHome(s, parts, records, health, calendar, links) {
+  const { people, signals, connections } = records;
+  const prefs = links.prefs || {};
+  const data = links.home || {};
+  const zone = prefs.zone;
+  const today = data.today || dayOf(zone);
+  const blocks = [];
+  if (records.manager) {
+    const open = signals.filter((x) => ["new", "sent"].includes(x.state));
+    const overdue = people.reduce(
+      (n, p) => n + p.commitments.filter((c) => c.date < today).length,
+      0,
+    );
+    const unheld = people.reduce(
+      (n, p) =>
+        n + p.meetings.filter((m) => Date.parse(m.end) <= Date.now()).length,
+      0,
+    );
+    const commitments = people.reduce((n, p) => n + p.commitments.length, 0);
+    const schedule = todayBlocks(s, people, zone, today);
+    blocks.push(
+      ...intro(
+        overdue
+          ? plural(overdue, "follow-up") +
+              (overdue === 1 ? " needs" : " need") +
+              " you today."
+          : unheld
+            ? plural(unheld, "1:1") +
+              " still " +
+              (unheld === 1 ? "needs" : "need") +
+              " an outcome."
+            : schedule.todays.length
+              ? plural(schedule.todays.length, "1:1") +
+                " on your calendar today."
+              : parts.summary,
+        prefs,
+        today,
+      ),
+    );
+    // One primary action per view: project work, then signals, then the
+    // coaching next step.
+    const work = data.work?.first;
+    blocks.push(
+      ...(work || !open.length
+        ? parts.next
+        : [
+            header("Do this next"),
+            section(
+              plural(open.length, "work signal") +
+                " to review. Details open privately.",
+            ),
+            buttons(button("draft", "Review next", ref(s, open[0]), "primary")),
+          ]),
+      ...schedule.blocks,
+    );
+    const slipping = [
+      overdue && dot.attention + " " + plural(overdue, "overdue follow-up"),
+      unheld &&
+        dot.attention + " " + plural(unheld, "1:1") + " without an outcome",
+      data.work?.stale &&
+        dot.attention +
+          " Project updates are delayed. Check Connections before acting.",
+      !work &&
+        data.work?.count &&
+        dot.attention +
+          " " +
+          plural(data.work.count, "project commitment") +
+          " to review",
+      (work || !open.length) &&
+        open.length &&
+        dot.attention + " " + plural(open.length, "work signal") + " to review",
+      data.unread &&
+        dot.scheduled +
+          " " +
+          data.unread +
+          " unread private update" +
+          (data.unread === 1 ? "" : "s"),
+    ].filter(Boolean);
+    blocks.push(
+      header("What’s slipping"),
+      line(
+        slipping.join("\n") || dot.done + " Nothing slipping. You’re on track.",
+        parts.review,
+      ),
+      line(
+        "Direct reports · " +
+          plural(people.length, "person", "people") +
+          " · " +
+          plural(commitments, "open commitment") +
+          "\nNames and details open in a private window.",
+        button("reports", "View privately", { link: s.link }),
+      ),
+      parts.quick,
+    );
+  } else blocks.push(...intro(parts.summary, prefs, today));
   if (records.exec) {
     blocks.push(
       header("Weekly company health"),
@@ -215,7 +393,8 @@ export function performanceHome(s, menu, records, health, calendar, links) {
     );
   }
   blocks.push(
-    ...flowBlocks(s, records, links.prefs, links.settings),
+    divider,
+    ...flowBlocks(s, records, prefs, links.settings),
     header("Connections"),
     section(
       connections.length
@@ -228,7 +407,9 @@ export function performanceHome(s, menu, records, health, calendar, links) {
       ...(calendar ? [jump("Connect Google Calendar", calendar)] : []),
       jump("Manage connections", links.connections),
     ),
-    ...actions.filter((b) => b.elements.some((e) => e.action_id === "inbox")),
+    divider,
+    footer(),
+    parts.tools(!records.manager),
   );
   return { type: "home", blocks };
 }
