@@ -56,6 +56,9 @@
         "im:write",
         "users:read",
         "users:read.email"
+      ],
+      "user": [
+        "emoji:read"
       ]
     },
     "redirect_urls": [

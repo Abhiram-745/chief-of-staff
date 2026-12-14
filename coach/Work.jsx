@@ -194,34 +194,13 @@ export function useWork(client, space, inbox) {
   };
 }
 
-export function SetupSteps({ active, linked, source }) {
-  const steps = externalProjects
-    ? ["Workspace", "Pair Slack", "Todoist", "Project"]
-    : ["Connect Slack", "Pair account"];
-  const current = !active
-    ? 0
-    : !linked
-      ? 1
-      : !source ||
-          ["disconnected", "authorizing", "reconnect", "revoking"].includes(
-            source.status,
-          )
-        ? 2
-        : source.status === "select"
-          ? 3
-          : 4;
+export function SetupSteps({ active }) {
   return (
     <ol className="setupSteps" aria-label="Connection steps">
-      {steps.map((s, i) => (
-        <li
-          key={s}
-          data-complete={i < current}
-          aria-current={i === current ? "step" : undefined}
-        >
-          <span>{i < current ? <Check /> : i + 1}</span>
-          {s}
-        </li>
-      ))}
+      <li data-complete={active || undefined} aria-current={active ? undefined : "step"}>
+        <span>{active ? <Check /> : 1}</span>
+        Add to Slack
+      </li>
     </ol>
   );
 }

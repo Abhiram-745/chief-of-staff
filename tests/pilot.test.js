@@ -73,11 +73,17 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
   );
   await f.install();
   await slash("prep");
-  assert.match(JSON.stringify(view()), /Connect my account/);
-  assert.doesNotMatch(JSON.stringify(view()), /Maya|hand-off/);
-  const code = await pair();
-  await dm("link " + code, "EvWrongSender", "USTRANGER");
-  assert.doesNotMatch(JSON.stringify(calls.at(-1)), /Linked\.|Maya|hand-off/);
+  assert.doesNotMatch(
+    JSON.stringify(view()),
+    /Connect my account|verified Slack work email/,
+  );
+  assert.match(JSON.stringify(view()), /Maya|hand-off/);
+  await pair();
+  await dm("What should I do?", "EvWrongSender", "USTRANGER");
+  assert.doesNotMatch(
+    JSON.stringify(calls.at(-1)),
+    /Connect my account|Maya|hand-off/,
+  );
   await dm("How should I prepare?", "EvMenu");
   const reply = calls.at(-1);
   assert.equal(reply.channel, "DM123");

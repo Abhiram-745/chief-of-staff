@@ -145,8 +145,8 @@ try {
     await button("Add to Slack").waitFor();
     await capture("install");
     await click("Add to Slack");
-    await page.getByText(/Workspace connected\. Link/).waitFor();
-    await page.getByText("Connect my account", { exact: true }).waitFor();
+    await page.getByText(/Workspace connected\./).waitFor();
+    await page.getByText("Message the bot in Slack", { exact: true }).waitFor();
     assert.equal(new URL(page.url()).hash, "");
     assert.equal(await page.locator(".workTool").count(), 0);
   });
@@ -162,7 +162,7 @@ try {
         "Toggle navigation",
     );
     await click("Continue setup");
-    await page.getByText("Connect my account", { exact: true }).waitFor();
+    await page.getByText("Message the bot in Slack", { exact: true }).waitFor();
     assert.equal(await button("Disconnect workspace").count(), 0);
     await capture("pair");
     await f.pair();
@@ -320,7 +320,7 @@ try {
     await capture("reconnect");
     page.once("dialog", (d) => d.accept());
     await click("Unlink my account");
-    await page.getByText("Connect my account", { exact: true }).waitFor();
+    await page.getByText("Message the bot in Slack", { exact: true }).waitFor();
   });
   assert.equal((await f.today()).status, "disconnected");
   assert.equal(

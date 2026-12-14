@@ -38,7 +38,10 @@ async function setup(t, provider = {}) {
 test("Agent manifest matches the four private prompts and the exact scope review", () => {
   const manifest = JSON.parse(readFileSync("slack-manifest.json", "utf8"));
   assert.deepEqual(manifest.features.agent_view.suggested_prompts, prompts);
-  assert.deepEqual(manifest.oauth_config.scopes, { bot: SCOPES });
+  assert.deepEqual(manifest.oauth_config.scopes, {
+    bot: SCOPES,
+    user: ["emoji:read"],
+  });
   assert.ok(!SCOPES.includes("channels:history"));
   assert.equal(
     classify({ ...message("notes: not private"), channel: "C123" }),
@@ -64,52 +67,142 @@ test("Agent manifest matches the four private prompts and the exact scope review
     undefined,
   );
 });
-test("One-click pairing binds the verified user and installation, expiring and consuming a challenge once", async (t) => {
+test("A workspace member starts coaching without an email step, and a confirmed email only links that company's member", async (t) => {
   const f = await setup(t);
-  const linked = () =>
+  const linkedTo = (actor) =>
     f.one(
       null,
-      "(select count(*)::int from public.slack_links where actor is not null)",
+      "(select manager_id from public.slack_links where actor=$1)",
+      actor,
     );
-  let token = await f.offer();
-  await f.redeem(token, "USTRANGER");
-  assert.equal(await linked(), 0);
-  await f.as(
-    null,
-    "update chief_private.slack_pairing set expires_at=now()-interval '1 minute'",
-  );
-  await f.redeem(token);
-  assert.equal(await linked(), 0);
-  f.bot.identityOverride = { is_email_confirmed: false };
-  await f.redeem(await f.offer());
-  assert.equal(await linked(), 0);
-  f.bot.identityOverride = { profile: { email: "3@example.org" } };
-  token = await f.offer();
-  await f.redeem(token);
-  assert.equal(await linked(), 0);
-  f.bot.identityOverride = {};
-  await f.redeem(token);
-  assert.equal(await linked(), 0);
-  token = await f.pair();
-  await f.redeem(token);
-  assert.equal(await linked(), 1);
-  await f.as(
-    f.manager,
-    "delete from public.slack_links where company_id=$1",
-    f.target,
-  );
-  await f.redeem(token);
-  assert.equal(await linked(), 0);
+  const spaces = () =>
+    f.one(null, "(select count(*)::int from public.manager_spaces)");
   await assert.rejects(
-    f.rpc(f.owner, "agent_pair", {
+    f.rpc(f.owner, "agent_provision", {
       workspace: TEAM,
       sender: user,
-      operation: "redeem",
-      challenge: token,
+      display_name: "Morgan",
       verified_email: "2@example.org",
     }),
   );
+  const before = await spaces();
+  const ask = (id) =>
+    f.event(
+      {
+        type: "message",
+        channel_type: "im",
+        channel: "DM123",
+        user: "UNEWUSER",
+        text: "Prep my next 1:1",
+        ts: "1700000000.000041",
+      },
+      id,
+    );
+  await ask("EvNew");
+  assert.equal(await spaces(), before + 1);
+  const created = await linkedTo("UNEWUSER");
+  assert.ok(created);
+  assert.notEqual(created, f.manager);
+  assert.notEqual(created, f.owner);
+  assert.notEqual(created, f.outsider);
+  const reply = JSON.stringify(f.calls);
+  assert.match(reply, /No upcoming 1:1/);
+  assert.doesNotMatch(reply, /Connect my account|verified Slack work email|Maya/);
+  await ask("EvNewAgain");
+  assert.equal(await spaces(), before + 1);
+  await f.pair();
+  assert.equal(await linkedTo(user), f.manager);
   assert.equal(f.bot.proxyCalls.includes("users.list"), false);
+  assert.ok(f.bot.proxyCalls.includes("users.info"));
+});
+test("Bots, guests, the wrong workspace, an unconfirmed email and a suspension do not take over an account", async (t) => {
+  const f = await setup(t);
+  const actorLink = () =>
+    f.one(
+      null,
+      "(select manager_id from public.slack_links where actor=$1)",
+      user,
+    );
+  const refuse = async (override, id) => {
+    f.bot.identityOverride = override;
+    await f.dm("hello", id);
+    f.bot.identityOverride = {};
+    assert.equal(await actorLink(), null);
+    assert.match(
+      JSON.stringify(f.calls.at(-1)),
+      /full members of this connected workspace/,
+    );
+    assert.doesNotMatch(JSON.stringify(f.calls.at(-1)), /Maya|Connect my account/);
+  };
+  await refuse({ is_bot: true }, "EvBot");
+  await refuse({ deleted: true }, "EvDeleted");
+  await refuse({ is_restricted: true }, "EvGuest");
+  await refuse({ is_ultra_restricted: true }, "EvSingle");
+  await refuse({ is_stranger: true }, "EvExternal");
+  await refuse({ team_id: "TOTHER" }, "EvTeam");
+  f.bot.identityOverride = { is_email_confirmed: false };
+  await f.dm("hello", "EvUnconfirmed");
+  f.bot.identityOverride = {};
+  const unconfirmed = await actorLink();
+  assert.ok(unconfirmed);
+  assert.notEqual(unconfirmed, f.manager);
+  assert.doesNotMatch(JSON.stringify(f.calls.at(-1)), /Maya|Connect my account/);
+  await f.as(null, "delete from public.slack_links where actor=$1", user);
+  await f.pair();
+  assert.equal(await actorLink(), f.manager);
+  assert.equal(
+    await f.rpc(f.owner, "change_access", {
+      target: f.target,
+      member: f.manager,
+      paused: true,
+    }),
+    true,
+  );
+  const during = await f.one(
+    null,
+    "(select count(*)::int from public.manager_spaces)",
+  );
+  await f.dm("hello again", "EvSuspended");
+  assert.equal(
+    await f.one(null, "(select count(*)::int from public.manager_spaces)"),
+    during,
+  );
+  assert.match(JSON.stringify(f.calls.at(-1)), /full members/);
+  assert.doesNotMatch(JSON.stringify(f.calls.at(-1)), /Maya/);
+  assert.equal(
+    await f.rpc(f.owner, "change_access", {
+      target: f.target,
+      member: f.manager,
+      paused: false,
+    }),
+    true,
+  );
+  await f.event(
+    {
+      type: "message",
+      channel_type: "im",
+      channel: "DM123",
+      user,
+      text: "Prep my next 1:1",
+      ts: "1700000000.000077",
+    },
+    "EvRestored",
+  );
+  assert.equal(await actorLink(), f.manager);
+  assert.match(JSON.stringify(f.calls), /Maya|hand-off|What changed/);
+});
+test("Opening Messages and the first DM do not ask for an email", async (t) => {
+  const f = await setup(t);
+  const welcomes = () =>
+    f.calls.filter((c) =>
+      JSON.stringify(c.blocks || []).includes("Welcome."),
+    );
+  await f.event({ type: "app_home_opened", tab: "messages", channel, user });
+  await f.dm("hey");
+  await f.dm("hey again");
+  assert.equal(welcomes().length, 1);
+  assert.doesNotMatch(JSON.stringify(f.calls), /Connect my account|verified Slack work email/);
+  assert.match(JSON.stringify(f.calls.at(-1)), /Rehearse feedback/);
 });
 test("Verified Events API uses durable encrypted jobs, drops metadata, streams one reply and honors Stop before publishing", async (t) => {
   let wait = false;

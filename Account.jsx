@@ -347,7 +347,7 @@ function Workspaces({ user, Dashboard }) {
                 : "Tool connected. Review access below."
               : todoist
                 ? "Todoist connected. Choose a private project below."
-                : "Workspace connected. Link your personal Slack account below."
+                : "Workspace connected. People in this Slack workspace can message the bot."
             : "Connection cancelled.",
         );
       } catch {
@@ -731,9 +731,10 @@ export function SlackInbox({
                 {owner && !install && approved && available && (
                   <p>
                     Connect via Composio. Choose only the approved workspace{" "}
-                    <strong>{setup.team}</strong>. Check the agent, messaging,
-                    profile and work email scopes. Decline user scopes or
-                    channel history.
+                    <strong>{setup.team}</strong>. Check the agent, messaging
+                    and profile scopes. The only user scope is emoji:read,
+                    which lists custom emoji names. Decline channel history
+                    and any other user scope.
                   </p>
                 )}
                 {owner && (
@@ -784,19 +785,20 @@ export function SlackInbox({
                     <h3>
                       {linked
                         ? "Your Slack account is linked"
-                        : "Link your Slack account"}
+                        : "Message the bot in Slack"}
                     </h3>
                     {linked ? (
                       <p>
-                        Use <strong>/chief</strong> to review a task or prepare
-                        a 1:1. Only messages starting with{" "}
+                        Use <strong>/chief</strong> or the Home tab to prepare
+                        a 1:1, rehearse feedback, see what is slipping, or
+                        capture notes. Only messages starting with{" "}
                         <strong>save:</strong> are saved here.
                       </p>
                     ) : (
                       <p>
-                        Open Messages in Slack and select{" "}
-                        <strong>Connect my account</strong>. Use the same
-                        verified work email for both accounts. No code to copy.
+                        Message the bot in Slack. Being in this workspace is
+                        enough. Performance OS opens a private account from
+                        your Slack identity. No email sign-up.
                       </p>
                     )}
                   </>
