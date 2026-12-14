@@ -118,6 +118,9 @@ export async function flowCard(s, d) {
       section(
         "Capture one agreement while it’s fresh. Check the wording, owner and date before saving. No recording or automatic sharing.",
       ),
+      hint(
+        "Only you can see this. Nothing is sent to your team without your review.",
+      ),
       buttons(
         button(
           "capture",
@@ -133,15 +136,17 @@ export async function flowCard(s, d) {
     ? healthLines(d.org)
     : wrap
       ? [
-          d.done + " follow-ups completed in the last seven days.",
-          d.open +
+          "✅ " + d.done + " follow-ups completed in the last seven days.",
+          (d.due ? "🟠 " : "🔵 ") +
+            d.open +
             " open · " +
             d.due +
             " due by the end of the next six days or earlier.",
         ]
       : [
-          d.upcoming + " 1:1s in the next seven days.",
-          d.open +
+          "🔵 " + d.upcoming + " 1:1s in the next seven days.",
+          (d.due ? "🟠 " : "🔵 ") +
+            d.open +
             " open follow-ups · " +
             d.due +
             " due by the end of the next six days or earlier.",
@@ -166,6 +171,6 @@ export async function flowCard(s, d) {
             : "Which commitment would benefit from your help first?"
         : advice.question + "\n" + advice.next,
     ),
-    hint(advice.label + " · Change delivery in Flows"),
+    hint(advice.label + " · Only you can see this · Change delivery in Flows"),
   ];
 }

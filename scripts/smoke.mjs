@@ -288,10 +288,7 @@ try {
     await page.locator("[name=email]").fill(user.email);
     await page.locator("[name=password]").fill("fictional");
     await click("Sign in");
-    await click("Search or log an update");
-    const composer = page.getByLabel(
-      "Search your workspace or write an update",
-    );
+    const composer = page.getByLabel("Ask Performance OS or log an update");
     await composer.waitFor();
     assert.equal(await page.locator(".coachEntry").count(), 0);
     await composer.fill("Chris");
@@ -355,8 +352,8 @@ try {
       .getByRole("region", { name: "Needs attention" })
       .getByText(/Overdue ·/)
       .waitFor();
-    await click("What’s overdue?");
-    assert.match(await result.innerText(), /Ask for review/);
+    await click("What’s slipping?");
+    assert.match(await result.first().innerText(), /Ask for review/);
     await click("Dismiss results");
     await click("Share…");
     assert.ok(await button("Copy selected fields").isDisabled());
@@ -470,7 +467,7 @@ try {
     assert.equal(space.dashboard.routines.prep, "paused");
     await click("Resume");
     await ready();
-    await nav("Today");
+    await nav("Home");
     await page.getByText("Review 1:1 prep").click();
     await click("Review opening");
     await click("Save draft");
@@ -514,13 +511,12 @@ try {
     await click("Stop & return to Coach");
     await ready();
     assert.equal(space.dashboard.routines.prep, "off");
-    await nav("Today");
+    await nav("Home");
     assert.ok(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
       ),
     );
-    await click("Search or log an update");
     await composer.fill("Design signed off");
     await composer.press("Control+Enter");
     await result.click();

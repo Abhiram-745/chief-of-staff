@@ -280,21 +280,32 @@ export function Playbook({ data, save, future, prepare, go }) {
               placeholder="How would you start?"
             />
           </label>
-          <button onClick={() => write(example)}>Use example</button>
-          <p>{action}</p>
-          <button
-            className="outline"
-            disabled={!completed && !draft.trim()}
-            onClick={() =>
-              save({
-                lessons: completed
-                  ? done.filter((k) => k !== id)
-                  : [...done, id],
-              })
-            }
-          >
-            {completed ? "Undo practice" : "Mark practised"}
-          </button>
+          <div className="practiceActions">
+            <button className="ghost small" onClick={() => write(example)}>
+              Use example
+            </button>
+            <button
+              className={completed ? "outline small" : "blue small"}
+              disabled={!completed && !draft.trim()}
+              onClick={() =>
+                save({
+                  lessons: completed
+                    ? done.filter((k) => k !== id)
+                    : [...done, id],
+                })
+              }
+            >
+              {completed ? "Undo practice" : "Mark practised"}
+            </button>
+          </div>
+          <p className="practiceTip">
+            <Check />
+            <span>
+              <b>Close the loop</b>
+              {action}
+            </span>
+          </p>
+          <div className="practiceApply">
           <h3>Apply to a 1:1</h3>
           {eligible.length ? (
             <>
@@ -322,7 +333,8 @@ export function Playbook({ data, save, future, prepare, go }) {
               Schedule a conversation <ArrowRight />
             </button>
           )}
-          <p>
+          </div>
+          <p className="privacy">
             Practice progress is private. Your wording is temporary until you
             save it in a brief.
           </p>

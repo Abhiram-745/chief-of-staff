@@ -6,9 +6,9 @@ import { agentQueue } from "./agent.js";
 import { todoistIntegration } from "./todoist.js";
 import { composio } from "./composio.js";
 import { deliverCard } from "./card.js";
-import { PROJECT, APP, teamId, uuid } from "../_shared/pilot.js";
+import { PROJECT, APP, playbook, teamId, uuid } from "../_shared/pilot.js";
 import { cases } from "../_shared/comparison.js";
-import { coach, chooseCoaching } from "../_shared/responses.js";
+import { coach, chooseCoaching, invalid } from "../_shared/responses.js";
 import { slackHandler } from "./handler.js";
 import { publishHome } from "./interactions.js";
 import { admin, connectedRedirect, dashboardRequest, unseal } from "./oauth.js";
@@ -376,9 +376,52 @@ export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
       technique,
       deeper = false,
       example,
+      scenario,
+      history,
     },
   ) {
     const m = manager(target, who, null);
+    // Practice and tone checks use no team data: membership is the only read.
+    if (["tone", "practice_turn", "debrief"].includes(kind)) {
+      const params = { kind, input, deeper, scenario, history };
+      if (invalid(params)) return unavailable(400);
+      if (!(await m.read("guard"))) return unavailable(403);
+      return result(await m.generate(params));
+    }
+    // Questions about the manager's own commitments and meetings.
+    if (kind === "ask" || kind === "slipping") {
+      if (
+        !Number.isSafeInteger(revision) ||
+        typeof deeper !== "boolean" ||
+        (technique && !Object.hasOwn(playbook, technique)) ||
+        (kind === "ask" &&
+          (typeof input !== "string" ||
+            !input.trim() ||
+            input.length > 400))
+      )
+        return unavailable(400);
+      const [review, meetings] = await Promise.all([
+        m.read("review"),
+        m.read("meetings"),
+      ]);
+      if (!review || !meetings) return unavailable(403);
+      if (review.revision !== revision || meetings.revision !== revision)
+        return unavailable(409);
+      const response = await m.generate({
+        kind,
+        context: {
+          today: review.today,
+          tasks: review.tasks,
+          meetings: meetings.meetings,
+        },
+        input: kind === "ask" ? input : "",
+        deeper,
+        technique: technique || review.preferences.technique,
+      });
+      if ((await m.read("guard"))?.revision !== revision)
+        return unavailable(409);
+      return result(response);
+    }
     if (kind === "compare") {
       if (deeper !== true || !Object.hasOwn(cases, example))
         return unavailable(400);

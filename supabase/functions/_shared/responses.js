@@ -1,6 +1,15 @@
 import { clean, day, template } from "./playbookSuggestions.js";
 import { moves } from "./attention.js";
 import { playbook } from "./pilot.js";
+import {
+  answer,
+  debrief,
+  roleplayTurn,
+  scenarioById,
+  scenarios,
+  slipping,
+  toneCheck,
+} from "./assist.js";
 
 import { dmTasks, dmFields, dmPlaybook, advisoryKind } from "./dmCoaching.js";
 
@@ -24,6 +33,16 @@ instructions.feedback_draft =
   "Draft a short, private first-person opening about the observation and one open question. No implied intent, comparison or diagnosis.";
 instructions.digest =
   "Suggest a next step and a question for the supplied aggregate. No names, employee details, predictions or new figures.";
+instructions.ask =
+  "Answer the manager’s question using only the supplied open commitments and meetings. Be concise and neutral, and say plainly when the supplied data does not answer it. In next, suggest one concrete next step for the manager. Never judge, compare, score or rank people.";
+instructions.slipping =
+  "Summarise what may be slipping in the supplied open commitments and meetings: overdue commitments first, then commitments due soon, then meetings that may need an agreed outcome. Describe commitments and conversations, never people. In next, suggest one concrete next step for the manager.";
+instructions.tone =
+  "Review the tone of the manager’s feedback draft. Good feedback names a specific observation and its impact, and ends with an open question. Flag labels, absolutes and assumed intent. In summary, say briefly how the draft is likely to land and why. In rewrite, propose a version that keeps the manager’s meaning and facts, in their voice, without adding new facts.";
+instructions.practice_turn =
+  "You are playing the persona in the supplied practice scenario so the manager can rehearse a conversation. In reply, answer the manager’s latest message in the first person as that persona: realistic and human, not a pushover. Stay guarded or defensive when the manager is vague or judgemental, and open up only when they are specific, curious or supportive. Stay within the scenario setup and do not invent serious new facts. In tip, give the manager one short coaching hint about their latest message.";
+instructions.debrief =
+  "Debrief the manager’s practice conversation with the supplied scenario persona. In worked, name what the manager did well, citing their own wording where useful. In adjust, name at most three things to do differently. In retry, write one better first-person opening line the manager could use next time.";
 const fields = {
   prep: { topic: 180, opening: 460, question: 240 },
   rehearse: { reply: 360, tip: 320, retry: 360 },
@@ -34,6 +53,15 @@ fields.capture_extract = { ...fields.draft, check: 420 };
 fields.signal_explain = { question: 240, next: 240 };
 fields.feedback_draft = { opening: 360, question: 240 };
 fields.digest = { question: 240, next: 240 };
+fields.ask = { answer: 600, next: 240 };
+fields.slipping = { summary: 360, next: 240 };
+fields.tone = { summary: 240, rewrite: 600 };
+fields.practice_turn = { reply: 360, tip: 240 };
+fields.debrief = { worked: 400, adjust: 400, retry: 360 };
+// Kinds read from the manager's own commitments and meetings.
+const team = (kind) => kind === "ask" || kind === "slipping";
+// Practice kinds use no team data at all.
+const practice = (kind) => kind === "practice_turn" || kind === "debrief";
 Object.assign(instructions, dmTasks);
 for (const kind of Object.keys(dmTasks)) fields[kind] = dmFields(kind);
 const extraction = (kind) => kind === "draft" || kind === "capture_extract";
@@ -135,9 +163,78 @@ function parse(data, kind, model) {
   return value;
 }
 
+// The manager's own open commitments and meetings, reduced to the fields the
+// assistant needs. Notes, updates, goals and other managers never appear.
+const ownerOf = (owner) => (owners.includes(owner) ? owner : "Unknown");
+function commitments(tasks) {
+  return (Array.isArray(tasks) ? tasks : [])
+    .filter(
+      (t) =>
+        t &&
+        t.done !== true &&
+        typeof t.text === "string" &&
+        t.text.trim() &&
+        day(t.date),
+    )
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 20)
+    .map((t) => ({
+      text: clean(t.text, 200),
+      owner: ownerOf(t.owner),
+      name: clean(t.name, 80),
+      date: t.date,
+    }));
+}
+function agenda(meetings) {
+  return (Array.isArray(meetings) ? meetings : [])
+    .filter(
+      (m) =>
+        m && day(m.date) && typeof m.start === "string" && /^\d\d:\d\d/.test(m.start),
+    )
+    .slice(0, 10)
+    .map((m) => ({
+      name: clean(m.name, 80),
+      date: m.date,
+      start: m.start.slice(0, 5),
+    }))
+    .sort((a, b) => (a.date + a.start).localeCompare(b.date + b.start));
+}
+// A practice conversation: role and text only, plus the latest message.
+function turns(history, input) {
+  return [
+    ...history.map(({ role, text }) => ({ role, text })),
+    ...(input.trim() ? [{ role: "you", text: input }] : []),
+  ];
+}
+function persona(scenario) {
+  const s = scenarioById(scenario);
+  return {
+    persona: s.persona,
+    role: s.role,
+    setup: s.setup,
+    managerGoal: s.goal,
+  };
+}
+
 // Limit the evidence to this one conversation. Names are for local display.
 // Notes-to-action needs no saved context, and no role-play uses previous notes.
-function project(kind, context, input) {
+function project(kind, context, input, scenario, history) {
+  if (team(kind))
+    return {
+      today: context.today,
+      ...(kind === "ask" && { question: input }),
+      tasks: commitments(context.tasks),
+      meetings: agenda(context.meetings),
+    };
+  if (kind === "tone") return { draft: input };
+  if (kind === "practice_turn")
+    return {
+      scenario: persona(scenario),
+      history: turns(history, ""),
+      message: input,
+    };
+  if (kind === "debrief")
+    return { scenario: persona(scenario), conversation: turns(history, input) };
   if (extraction(kind)) return { today: context.today, notes: input };
   if (Object.hasOwn(dmTasks, kind)) return {
     manager_message: input,
@@ -178,8 +275,113 @@ function unsafe(text) {
     text.normalize("NFKC"),
   );
 }
-function local(kind, context, input, technique) {
+const cap = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
+// A snapshot shaped for the on-device engine, built only from the projected
+// commitments and meetings. Goals are unknown here, so the slipping view gets
+// a placeholder that only suppresses its "agree a goal" reminders.
+function snapshotOf(context, goal) {
+  const tasks = commitments(context.tasks).filter(
+    (t) => !unsafe(t.text) && !unsafe(t.name),
+  );
+  const meetings = agenda(context.meetings).filter((m) => !unsafe(m.name));
+  const names = [
+    ...new Set([...tasks, ...meetings].map((x) => x.name).filter(Boolean)),
+  ];
+  const person = (name) => (names.includes(name) ? names.indexOf(name) : null);
+  return {
+    people: names.map((name) => ({ name, role: "", ...(goal && { goal }) })),
+    tasks: tasks.map((t, i) => ({
+      id: "t" + i,
+      text: t.text,
+      owner: t.owner,
+      date: t.date,
+      done: false,
+      person: person(t.name),
+    })),
+    meetings: meetings.map((m, i) => ({
+      id: "m" + i,
+      person: person(m.name),
+      date: m.date,
+      start: m.start,
+      finished: false,
+    })),
+  };
+}
+function slipped(context) {
+  const d = slipping(snapshotOf(context, "unknown"), context.today);
+  const top = d.items[0]?.kind;
+  return {
+    summary: cap(d.headline + " " + d.summary, fields.slipping.summary),
+    next:
+      top === "overdue"
+        ? "Check in on the oldest overdue commitment and agree a realistic new date."
+        : top === "outcome"
+          ? "Record what was agreed in the last 1:1 before the next one."
+          : top === "due"
+            ? "Block time for the commitment you owe this week."
+            : top === "cadence"
+              ? "Book the missing 1:1s for this week."
+              : "Keep the current rhythm and review again next week.",
+  };
+}
+const asked = {
+  prep: "Open the brief and pick one topic to start the 1:1 with.",
+  mine: "Clear your oldest open commitment or agree a new date for it.",
+  attention: "Book a check-in with the first person on the list.",
+  feedback: playbook.feedback.next,
+  delegate: playbook.delegation.next,
+  agenda: "Prepare the next 1:1 before it starts.",
+  person: "Prepare your next 1:1 with them.",
+  search: "Open the matching follow-ups and confirm the next date.",
+};
+function practiced(kind, input, scenario, history) {
+  if (kind === "practice_turn") {
+    const t = roleplayTurn(scenario, history, input);
+    return { reply: t.reply, tip: t.hint.tip };
+  }
+  const d = debrief(scenario, turns(history, input));
+  return {
+    worked: cap(d.worked.join(" "), fields.debrief.worked),
+    adjust: cap(
+      d.adjust.join(" ") ||
+        "Nothing major to change. Try the same approach in a real conversation.",
+      fields.debrief.adjust,
+    ),
+    retry: cap(d.retry, fields.debrief.retry),
+  };
+}
+function toned(input) {
+  if (unsafe(input))
+    return {
+      summary:
+        "Keep feedback about specific behaviour and its impact, never ratings, rankings or employment decisions.",
+      rewrite:
+        "I’d like to talk about something I noticed recently. On [a specific day or meeting], I noticed [exactly what happened]. That meant [the impact on the team or the work]. What happened from your side, and what would help?",
+    };
+  const t = toneCheck(input);
+  return {
+    summary: cap(t.label + ". " + t.summary, fields.tone.summary),
+    rewrite: cap(t.rewrite || input.trim(), fields.tone.rewrite),
+  };
+}
+function local(kind, context, input, technique, scenario, history) {
   if (Object.hasOwn(dmTasks, kind)) return dmPlaybook(kind, context.history);
+  if (practice(kind)) return practiced(kind, input, scenario, history);
+  if (kind === "tone") return toned(input);
+  if (kind === "slipping") return slipped(context);
+  if (kind === "ask") {
+    const a = answer(input, snapshotOf(context), context.today);
+    if (a.intent === "slipping") {
+      const d = slipped(context);
+      return { answer: d.summary, next: d.next };
+    }
+    return {
+      answer: cap(a.text, fields.ask.answer),
+      next:
+        asked[a.intent] ||
+        "Ask about a person, what’s slipping or your own commitments.",
+    };
+  }
   const method = playbook[technique];
   const plain = (s) => (typeof s === "string" && !unsafe(s) ? s : "");
   if (kind === "digest" || kind === "signal_explain")
@@ -228,8 +430,65 @@ const limitsFor = (kind) =>
     )
     .join("; ");
 
+const limits = { ask: 400, practice_turn: 600, debrief: 600 };
+const roles = ["you", "them"];
+function conversation(history) {
+  return (
+    Array.isArray(history) &&
+    history.length <= 12 &&
+    history.every(
+      (h) =>
+        h &&
+        typeof h === "object" &&
+        !Array.isArray(h) &&
+        Object.keys(h).every((k) => ["role", "text", "stage"].includes(k)) &&
+        roles.includes(h.role) &&
+        typeof h.text === "string" &&
+        h.text.trim() &&
+        h.text.length <= 400 &&
+        (h.stage === undefined ||
+          (Number.isInteger(h.stage) && h.stage >= 0 && h.stage <= 3)),
+    )
+  );
+}
+// True when a request cannot be served. The Edge checks this before reading
+// any manager data, and coach() checks it again.
+export function invalid({
+  kind,
+  context,
+  input = "",
+  deeper = false,
+  technique,
+  scenario,
+  history = [],
+}) {
+  if (
+    !Object.hasOwn(fields, kind) ||
+    typeof deeper !== "boolean" ||
+    typeof input !== "string" ||
+    input.length >
+      (limits[kind] ||
+        (Object.hasOwn(dmTasks, kind) || kind === "capture_extract" ? 3000 : 1200))
+  )
+    return true;
+  if (practice(kind))
+    return (
+      !scenarios.some((s) => s.id === scenario) ||
+      !conversation(history) ||
+      (kind === "practice_turn" && !input.trim())
+    );
+  if (kind === "tone") return !input.trim();
+  return (
+    !Object.hasOwn(playbook, technique) ||
+    ((extraction(kind) ||
+      ["rehearse", "feedback_draft", "ask"].includes(kind)) &&
+      !input.trim()) ||
+    !day(context?.today)
+  );
+}
+
 export async function coach(
-  { kind, context, input = "", deeper = false, technique },
+  params,
   {
     key,
     reserve,
@@ -240,22 +499,34 @@ export async function coach(
     minimumRetry = 3000,
   },
 ) {
-  if (
-    !Object.hasOwn(fields, kind) ||
-    !Object.hasOwn(playbook, technique) ||
-    typeof deeper !== "boolean" ||
-    typeof input !== "string" ||
-    input.length > (Object.hasOwn(dmTasks, kind) || kind === "capture_extract" ? 3000 : 1200) ||
-    ((extraction(kind) || kind === "rehearse" || kind === "feedback_draft") &&
-      !input.trim()) ||
-    !day(context.today)
-  )
-    throw Error("Invalid coaching request");
+  if (invalid(params)) throw Error("Invalid coaching request");
+  const {
+    kind,
+    context = {},
+    input = "",
+    deeper = false,
+    scenario,
+    history = [],
+  } = params;
+  const technique = practice(kind)
+    ? scenarioById(scenario).technique
+    : kind === "tone"
+      ? "feedback"
+      : params.technique;
+  // The client tracks role-play progress from the same deterministic reading
+  // of the manager's message, whichever source wrote the reply.
+  const progress =
+    kind === "practice_turn"
+      ? (({ stage, done }) => ({ stage, done }))(
+          roleplayTurn(scenario, history, input),
+        )
+      : {};
   const model = deeper ? deep : standard;
   const fallback = (reason) => ({
     source: "demo",
     label: "Playbook fallback · " + reason,
-    suggestion: local(kind, context, input, technique),
+    suggestion: local(kind, context, input, technique, scenario, history),
+    ...progress,
   });
   if (!key) return fallback("AI key unavailable");
   const dm = Object.hasOwn(dmTasks, kind);
@@ -266,7 +537,9 @@ export async function coach(
     max_output_tokens: deeper || dm ? 1200 : 720,
     reasoning: { effort: deeper ? "low" : "none" },
     instructions: [
-      "Coach only the manager. Use concise, supportive language. Use only this approved technique.",
+      kind === "practice_turn"
+        ? "Help the manager practise a conversation. Use concise, natural language. The manager is practising this approved technique."
+        : "Coach only the manager. Use concise, supportive language. Use only this approved technique.",
       playbook[technique].method,
       instructions[kind],
       ...(dm
@@ -284,7 +557,7 @@ export async function coach(
         ? "Field limits: " + limitsFor(kind)
         : "Maximum field lengths in characters " + JSON.stringify(fields[kind]),
     ].join("\n"),
-    input: JSON.stringify(project(kind, context, input)),
+    input: JSON.stringify(project(kind, context, input, scenario, history)),
     text: { format: formatFor(kind) },
   });
   if (new TextEncoder().encode(body).byteLength > 16384)
@@ -330,7 +603,12 @@ export async function coach(
           : Object.assign(Error(), { name: "InvalidOutput" });
       });
       try {
-        return { source: "openai", label: model, suggestion: parse(data, kind, model) };
+        return {
+          source: "openai",
+          label: model,
+          suggestion: parse(data, kind, model),
+          ...progress,
+        };
       } catch {
         failure = Object.assign(Error(), { name: "InvalidOutput" });
       }

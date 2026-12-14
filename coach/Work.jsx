@@ -26,7 +26,6 @@ import {
 } from "../supabase/functions/_shared/taskLinks.js";
 import { art } from "../Artwork.jsx";
 import { QuietInbox } from "../Routines.jsx";
-import { Composer } from "../Today.jsx";
 import { browserZone } from "./Preferences.jsx";
 
 // No client switch can enable a grant on its own. The server checks both the
@@ -751,12 +750,8 @@ export function ManagerToday({
   toggleNav,
   collapsed,
   sync,
+  embedded = false,
 }) {
-  const [search, setSearch] = useState(false);
-  const field = useRef(null);
-  useEffect(() => {
-    if (search) field.current?.querySelector("textarea")?.focus();
-  }, [search]);
   const { data, error, loading } = work;
   const sample = data?.fictional === true;
   const selected = externalProjects && data?.provider === "todoist";
@@ -847,47 +842,21 @@ export function ManagerToday({
       ? data.projectUrl
       : null;
   return (
-    <div className="managerDay">
-      <div className="dayBar">
-        {!work.local && (
-          <button
-            className={"navTrigger" + (collapsed ? " expanded" : "")}
-            aria-label="Toggle navigation"
-            onClick={toggleNav}
-          >
-            <PanelLeft />
-          </button>
-        )}
-        <h1 tabIndex={-1}>Today</h1>
-        <span>
-          {today.toLocaleDateString("en-GB", {
-            weekday: "long",
-            day: "numeric",
-            month: "long",
-          })}
-        </span>
-        {!work.local && (
-          <button
-            className="daySearch"
-            aria-label="Search or log an update"
-            aria-expanded={search}
-            onClick={() => setSearch(!search)}
-          >
-            {search ? <X /> : <Search />}
-            <span>Search or log</span>
-          </button>
-        )}
-      </div>
+    <div className={"managerDay" + (embedded ? " embedded" : "")}>
+      {!embedded && (
+        <div className="dayBar">
+          <h1 tabIndex={-1}>Today</h1>
+          <span>
+            {today.toLocaleDateString("en-GB", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+            })}
+          </span>
+        </div>
+      )}
       {sample && !work.local && (
         <p className="fictionalTag">Fictional tasks · Local test only</p>
-      )}
-      {search && (
-        <div ref={field} className="dayComposer">
-          <Composer
-            {...{ people, openTasks, show, prep, next, label, time }}
-            today={plan.today}
-          />
-        </div>
       )}
       {sync === "saving" && <small role="status">Saving…</small>}
       <Section title="Needs attention" count={count}>

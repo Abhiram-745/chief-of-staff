@@ -104,7 +104,7 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
   assert.equal(calls.at(-1).user_id, user);
   assert.match(
     JSON.stringify(view()),
-    /Prepare my 1:1.*Rehearse feedback.*Review follow-ups/,
+    /Review follow-ups.*Prep a 1:1.*Rehearse feedback/,
   );
   await click("prep");
   assert.equal(calls.at(-2).method, "views.open");

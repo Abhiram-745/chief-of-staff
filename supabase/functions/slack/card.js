@@ -66,11 +66,11 @@ export function cardBlocks(data, status) {
         (f.provider === "todoist" ? "Todoist" : f.key) +
         "  ·  " +
         {
-          blocked: "Blocked",
-          overdue: "Overdue",
-          slipped: "Date moved",
-          done: "Completed",
-          upcoming: "Open",
+          blocked: "🟠 Blocked",
+          overdue: "🟠 Overdue",
+          slipped: "🟠 Date moved",
+          done: "✅ Completed",
+          upcoming: "🔵 Open",
         }[item.kind],
     ),
     { type: "header", text: plain(f.title.slice(0, 145)) },
@@ -103,7 +103,7 @@ export function cardBlocks(data, status) {
 const cardBody = (data, status) => ({
   ...hidePreviews,
   text:
-    "Chief of Staff · " +
+    "Performance OS · " +
     (data.item.facts.fictional ? "Fictional task · " : "") +
     (status || "A commitment needs attention"),
   blocks: cardBlocks(data, status),
