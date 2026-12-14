@@ -168,11 +168,17 @@ const playbookReply = (kind, history, tier = "full") =>
   ]);
 
 async function coachingContext(s, kind, input) {
-  const home = await s.read("home");
+  // The dashboard and the team overview are independent reads: run them
+  // together. Notes and debriefs need only the dashboard date.
+  const bare = kind === "capture_extract" || kind === "practice_debrief";
+  const [home, overview] = await Promise.all([
+    s.read("home"),
+    bare ? null : s.performance("overview"),
+  ]);
   const context = { today: home?.today || new Date().toISOString().slice(0, 10), commitments: [] };
-  if (!home || kind === "capture_extract" || kind === "practice_debrief")
+  if (!home || bare)
     return { context, revision: home?.revision };
-  const records = await s.performance("overview");
+  const records = overview;
   const people = records?.people || [];
   if (["weekly_digest", "followups"].includes(kind)) {
     const signals = (records?.signals || []).filter(x => ["new", "sent"].includes(x.state) && x.kind !== "recognise");
