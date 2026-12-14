@@ -1,3 +1,4 @@
+import { threadReadAllowed } from "./thread.js";
 import { profiles, configured, approvedRead } from "../composio/providers.js";
 // Server only. No agent-controlled URLs, tool discovery, task writes, account
 // selection by the browser or credential export. Composio handles OAuth.
@@ -36,6 +37,7 @@ const noUserScopes = (value) => value == null || exactScopes(value, []);
 const userScopesFor = (toolkit, value) =>
   toolkit === "slackbot" ? exactScopes(value, USER_SCOPES) : noUserScopes(value);
 const allowedMethods = new Set([
+  "conversations.replies",
   "auth.test",
   "assistant.threads.setSuggestedPrompts",
   "agents.sessions.setStatus",
@@ -50,7 +52,7 @@ const allowedMethods = new Set([
   "chat.postMessage",
   "chat.update",
 ]);
-const queryMethods = new Set(["users.info", "users.list"]);
+const queryMethods = new Set(["users.info", "users.list", "conversations.replies"]);
 const failure = (reason = "stale", delay = 0) =>
   Object.assign(Error("Provider unavailable"), { reason, delay });
 
@@ -498,9 +500,10 @@ export function composio(env, request, toolkit = "todoist") {
   }
   // Composio holds the bot token. Only fixed Slack methods may be proxied.
   // No arbitrary endpoints, channel reads, trigger subscriptions or user tokens.
-  async function proxy(ref, method, body) {
+  async function proxy(ref, method, body, scope) {
     if (!bot || ref?.toolkit !== toolkit || !allowedMethods.has(method))
       throw failure("permission");
+    if (method === "conversations.replies" && !threadReadAllowed(scope, body)) throw failure("permission");
     let result;
     try {
       result = await call(
@@ -509,7 +512,7 @@ export function composio(env, request, toolkit = "todoist") {
           connected_account_id: ref.account,
           user_id: ref.user,
           endpoint: "https://slack.com/api/" + method,
-          method: "POST",
+          method: method === "conversations.replies" ? "GET" : "POST",
           // Slack's users.* read methods ignore a JSON body and answer
           // user_not_found. They only read query parameters.
           ...(queryMethods.has(method)

@@ -1,3 +1,4 @@
+import { threadReadAllowed } from "./thread.js";
 import { configured } from "../composio/providers.js";
 import { digest } from "./oauth.js";
 import { projectServices } from "../_shared/project.js";
@@ -107,7 +108,7 @@ export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
         }),
     };
   }
-  function session(install, actor) {
+  function session(install, actor, scope) {
     if (!install || install.duplicate) return install;
     if (
       !teamId.test(install.team) ||
@@ -218,6 +219,7 @@ export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
         }),
       async call(method, body) {
         if (
+          (method === "conversations.replies" && (!linked || scope?.actor !== actor || scope.team !== install.team || !threadReadAllowed(scope, body))) ||
           (method === "chat.postMessage" &&
             !offlineSource &&
             body.channel !== actor &&
@@ -236,7 +238,7 @@ export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
         )
           throw Error("Private destination required");
         const ref = await (access ??= checked());
-        const reply = await bot.proxy(ref, method, body);
+        const reply = await bot.proxy(ref, method, body, scope);
         if (
           ["token_revoked", "account_inactive", "invalid_auth"].includes(
             reply.error,
@@ -299,7 +301,7 @@ export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
   // No work-provider URLs or adapters can be supplied by a deployed request.
   // The isolated historical regression suite injects its own transport.
   const offline = offlineSource?.(env, services, request, waitUntil, deliver);
-  const route = async (workspace, sender, receipt) => {
+  const route = async (workspace, sender, receipt, scope) => {
     const load = async (claim) =>
       session(
         await rpc("pilot_route", {
@@ -308,6 +310,7 @@ export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
           receipt: claim ? receipt : null,
         }),
         sender,
+        scope,
       );
     let s = await load(false);
     // Membership in the installed workspace is the credential. users.info is

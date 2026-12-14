@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+import { execFile } from "node:child_process";
 import {
   diagnosticHandler,
   runDiagnostic,
@@ -77,11 +78,11 @@ test("InstaBox restricts guest access, runs fixed synthetic review and awaits cl
   assert.equal(timeoutSeconds, 5);
   assert.equal(argv[0], "python3");
   assert.equal(
-    execFileSync(argv[0], argv.slice(1), {
+    (await promisify(execFile)(argv[0], argv.slice(1), {
       encoding: "utf8",
       env: {},
       timeout: 5000,
-    }).trim(),
+    })).stdout.trim(),
     "1",
   );
   assert.equal(calls[4].headers["X-Confirm-Delete"], machineId);

@@ -84,11 +84,12 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
     JSON.stringify(calls.at(-1)),
     /Connect my account|Maya|hand-off/,
   );
-  await dm("How should I prepare?", "EvMenu");
+  assert.doesNotMatch(prompts.at(-1).input, /Maya|hand-off/);
+  await dm("menu", "EvMenu");
   const reply = calls.at(-1);
   assert.equal(reply.channel, "DM123");
   assert.match(JSON.stringify(reply), /Rehearse feedback/);
-  await dm("How should I prepare?", "EvMenu");
+  await dm("menu", "EvMenu");
   assert.equal(calls.at(-1), reply);
   await dm("save: I need to check the design hand-off", "EvSave");
   await dm("save: I need to check the design hand-off", "EvSave");
@@ -120,9 +121,9 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
     await viewTitle(await submit({ technique: "blocker", depth: "normal" })),
     "Chief of Staff",
   );
-  assert.equal(prompts[0].model, "gpt-5.4-mini");
-  assert.match(prompts[0].input, /Publish a clear hand-off/);
-  assert.doesNotMatch(prompts[0].input, /Maya Chen|unselected notes/);
+  assert.equal(prompts.at(-1).model, "gpt-5.4-mini");
+  assert.match(prompts.at(-1).input, /Publish a clear hand-off/);
+  assert.doesNotMatch(prompts.at(-1).input, /Maya Chen|unselected notes/);
   assert.match(
     JSON.stringify(view()),
     /What to raise.*Ask, don’t assume.*Try opening with/,
@@ -154,7 +155,7 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
     technique: "feedback",
     depth: "deep",
   });
-  assert.equal(prompts[1].model, "gpt-5.4");
+  assert.equal(prompts.at(-1).model, "gpt-5.4");
   assert.match(
     JSON.stringify(view()),
     /Possible reply.*Coaching tip.*Try saying/,
@@ -162,7 +163,7 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
   await click("notes_here");
   const raw = "Private draft only. I will send revised copy by 2042-05-05.";
   await submit({ notes: raw, depth: "normal" });
-  assert.deepEqual(Object.keys(JSON.parse(prompts[2].input)).sort(), [
+  assert.deepEqual(Object.keys(JSON.parse(prompts.at(-1).input)).sort(), [
     "notes",
     "today",
   ]);

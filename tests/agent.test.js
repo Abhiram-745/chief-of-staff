@@ -2,13 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { APP, SCOPES } from "../supabase/functions/_shared/pilot.js";
-import { classify, prompts } from "../supabase/functions/slack/agent.js";
+import { classify, prompts, slackText } from "../supabase/functions/slack/agent.js";
 import { coach } from "../supabase/functions/_shared/responses.js";
 import {
   pilotFixture,
   TEAM,
   user,
   examples,
+  advisory,
   responseFixture,
 } from "./pilot-fixture.js";
 
@@ -52,7 +53,7 @@ test("Agent manifest matches the four private prompts and the exact scope review
     null,
   );
   assert.deepEqual(classify(message("Confidential observation")), {
-    kind: "menu",
+    kind: "agent", mode: "conversation", message: ts, thread: ts,
     channel,
   });
   assert.deepEqual(
@@ -106,7 +107,7 @@ test("A workspace member starts coaching without an email step, and a confirmed 
   assert.notEqual(created, f.owner);
   assert.notEqual(created, f.outsider);
   const reply = JSON.stringify(f.calls);
-  assert.match(reply, /No upcoming 1:1/);
+  assert.match(reply, /Start with one specific review/);
   assert.doesNotMatch(reply, /Connect my account|verified Slack work email|Maya/);
   await ask("EvNewAgain");
   assert.equal(await spaces(), before + 1);
@@ -202,7 +203,7 @@ test("Opening Messages and the first DM do not ask for an email", async (t) => {
   await f.dm("hey again");
   assert.equal(welcomes().length, 1);
   assert.doesNotMatch(JSON.stringify(f.calls), /Connect my account|verified Slack work email/);
-  assert.match(JSON.stringify(f.calls.at(-1)), /Rehearse feedback/);
+  assert.match(f.calls.findLast(c => c.method === "chat.stopStream").markdown_text, /Next steps/);
 });
 test("Verified Events API uses durable encrypted jobs, drops metadata, streams one reply and honors Stop before publishing", async (t) => {
   let wait = false;
@@ -214,7 +215,7 @@ test("Verified Events API uses durable encrypted jobs, drops metadata, streams o
         blocked.resolve();
         await release.promise;
       }
-      return Response.json(responseFixture(body.model, examples.prep));
+      return Response.json(responseFixture(body.model, advisory));
     },
   });
   await f.pair();
@@ -240,7 +241,7 @@ test("Verified Events API uses durable encrypted jobs, drops metadata, streams o
     ["chat.startStream", "chat.appendStream", "chat.stopStream"],
   );
   assert.ok(streams().every((c) => c.channel === channel));
-  assert.match(streams()[1].markdown_text, /What changed/);
+  assert.match(streams()[2].markdown_text, /What changed/);
   wait = true;
   const response = await f.signed(
     envelope(message("brief: private input"), "EvAgent2"),
@@ -351,4 +352,116 @@ test("All new response kinds run without tools and reject unsafe or ungrounded c
     reply = { ...output, tool: "email" };
     assert.equal((await check()).source, "demo");
   }
+});
+
+test("A free-text DM uses only the signed actor’s message and delivers structured coaching without dashboard records", async (t) => {
+  const question = "How can I talk to Sam about slow code reviews?";
+  const f = await setup(t, { slack(call) {
+    if (call.method === "conversations.replies") {
+      assert.equal(call.channel, channel);
+      assert.equal(call.ts, ts);
+      assert.equal(call.latest, ts);
+      assert.equal(call.limit, "15");
+      return Response.json({ ok: true, messages: [message(question)] });
+    }
+  } });
+  await f.event(message(question));
+  const body = f.prompts.at(-1);
+  assert.equal(body.text.format.name, "manager_conversation");
+  assert.equal(JSON.parse(body.input).manager_message, question);
+  assert.equal(JSON.parse(body.input).goal, "");
+  assert.deepEqual(body.tools, []);
+  const delivered = f.calls.find(c => c.method === "chat.stopStream");
+  assert.match(delivered.markdown_text, /\*\*Try saying\*\*\n“/);
+  assert.match(delivered.markdown_text, /\*\*Next steps\*\*\n•/);
+  assert.ok(!JSON.stringify(classify(message(question))).includes(question));
+});
+
+test("Rehearsal follows the private thread, debriefs, and returns to ordinary coaching", async (t) => {
+  const rows = [];
+  const answer = { roleplay: { reply: "What did you expect me to prioritise?" },
+    practice_debrief: { landed: "You asked about priorities.", risk: "The deadline was unclear.", wording: "What timing would work for reviews?" },
+    conversation: advisory };
+  const f = await setup(t, {
+    response: body => Response.json(responseFixture(body.model, answer[body.text.format.name.slice(8)])),
+    slack: call => call.method === "conversations.replies" && Response.json({ ok: true, messages: rows }),
+  });
+  const turn = async (line, suffix) => {
+    const event = { ...message(line), ts: "1700000000." + suffix,
+      ...(rows.length && { thread_ts: ts }) };
+    rows.push(event);
+    await f.event(event);
+  };
+  await turn("rehearse: Walk me through yesterday’s review.", "000001");
+  rows.push({ ...message(answer.roleplay.reply), user: "UBOT", bot_id: "BBOT", thread_ts: ts, ts: "1700000000.000002" },
+    { ...message("other user secret"), user: "UOTHER", thread_ts: ts, ts: "1700000000.000003" },
+    { ...message("other bot secret"), user: "UOTHERBOT", bot_id: "BOTHER", thread_ts: ts, ts: "1700000000.000004" });
+  await turn("How did you choose your priorities?", "000005");
+  assert.match(f.prompts.at(-1).input, /prioritise/);
+  assert.doesNotMatch(f.prompts.at(-1).input, /other (user|bot) secret/);
+  await turn("debrief", "000006");
+  assert.equal(f.prompts.at(-1).text.format.name, "manager_practice_debrief");
+  assert.match(f.calls.findLast(c => c.method === "chat.stopStream").markdown_text, /What landed.*One risk.*Try this line/s);
+  await turn("Help me plan next week", "000007");
+  assert.equal(f.prompts.at(-1).text.format.name, "manager_conversation");
+  assert.doesNotMatch(f.prompts.at(-1).input, /prioritise/);
+});
+
+test("Timeout and 5xx retry once and deliver the playbook, including when streaming fails", async (t) => {
+  let failure = "timeout", streamFailure = "chat.startStream";
+  const f = await setup(t, {
+    response() {
+      if (failure === "timeout") return new Response(new ReadableStream({
+        start(controller) { controller.error(new DOMException("timeout", "TimeoutError")); },
+      }));
+      return new Response(null, { status: 503 });
+    },
+    slack(call) {
+      if (call.method === streamFailure) return Response.json({ ok: false, error: "internal_error" });
+    },
+  });
+  for (const [reason, stream] of [["timeout","chat.startStream"], ["503","chat.appendStream"]]) {
+    failure = reason;
+    streamFailure = stream;
+    const before = f.prompts.length;
+    const start = f.calls.length;
+    await f.event(message("prep: I need to reset expectations"));
+    assert.equal(f.prompts.length - before, 2);
+    const posts = f.calls.slice(start).filter(c => c.method === "chat.postMessage");
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].channel, channel);
+    assert.equal(posts[0].thread_ts, ts);
+    assert.match(posts[0].text, /Try saying.*Next steps.*AI was unavailable/s);
+  }
+  delete f.config.OPENAI_DAILY_BUDGET_CENTS;
+  const before = f.prompts.length;
+  await f.event(message("prep: Tomorrow’s review"));
+  assert.equal(f.prompts.length, before);
+  assert.match(f.calls.findLast(c => c.method === "chat.postMessage").text, /playbook answer/);
+});
+
+test("Slack formatting strips user-controlled mentions, links and mrkdwn", () => {
+  const output = slackText("<@U123> @channel <!here> www.example.test *bold* https://evil.test & _italics_");
+  assert.doesNotMatch(output, /[@<>*_]|example|https|evil/);
+  assert.match(output, /&amp;/);
+});
+
+test("Named-report coaching retries malformed output with the same scoped evidence", async (t) => {
+  let attempts = 0;
+  const f = await setup(t, {
+    response(body) {
+      attempts++;
+      return Response.json(responseFixture(body.model, attempts === 1
+        ? { ...advisory, next_steps: ["<@UOTHER>"] } : advisory));
+    },
+  });
+  await f.dm("How do I help Maya with the hand-off?");
+  assert.equal(attempts, 2);
+  assert.equal(f.prompts[0].input, f.prompts[1].input);
+  const input = JSON.parse(f.prompts[0].input);
+  assert.match(input.goal, /hand-off guide/);
+  assert.doesNotMatch(f.prompts[0].input, /Private unselected notes|manager_id|company_id/);
+  const result = f.calls.findLast(c => c.method === "chat.stopStream").markdown_text;
+  assert.match(result, /review window/);
+  assert.doesNotMatch(result, /UOTHER|unavailable/);
 });
