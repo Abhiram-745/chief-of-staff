@@ -52,10 +52,22 @@ test("Agent manifest matches the four private prompts and the exact scope review
     classify({ ...message("feedback: private"), is_ext_shared_channel: true }),
     null,
   );
+  // A top-level message is sealed into the job by enqueue; a thread reply
+  // carries only its ts and is read back from Slack when the job runs.
   assert.deepEqual(classify(message("Confidential observation")), {
-    kind: "agent", mode: "conversation", message: ts, thread: ts,
+    kind: "agent", mode: "conversation", input: "Confidential observation", thread: ts,
     channel,
   });
+  assert.deepEqual(
+    classify({ ...message("Practice turn"), ts: "1700000000.000009", thread_ts: ts }),
+    { kind: "agent", mode: "conversation", message: "1700000000.000009", thread: ts, channel },
+  );
+  assert.deepEqual(classify(message("Prep my next 1:1")), {
+    kind: "agent", mode: "brief", input: "", thread: ts, channel,
+  });
+  assert.equal(classify(message("rehearse: Sam")).mode, "rehearse");
+  assert.equal(classify(message("prep:")).mode, "prep");
+  assert.deepEqual(classify(message("x".repeat(3001))).message, ts);
   assert.deepEqual(
     classify({
       type: "app_context_changed",
@@ -200,10 +212,12 @@ test("Opening Messages and the first DM do not ask for an email", async (t) => {
     );
   await f.event({ type: "app_home_opened", tab: "messages", channel, user });
   await f.dm("hey");
-  await f.dm("hey again");
+  assert.equal(f.prompts.length, 0);
+  assert.match(f.calls.findLast(c => c.method === "chat.appendStream").markdown_text, /private coaching assistant/);
+  await f.dm("hey again, how do I run a good first 1:1?");
   assert.equal(welcomes().length, 1);
   assert.doesNotMatch(JSON.stringify(f.calls), /Connect my account|verified Slack work email/);
-  assert.match(f.calls.findLast(c => c.method === "chat.stopStream").markdown_text, /Next steps/);
+  assert.match(f.calls.findLast(c => c.method === "chat.appendStream").markdown_text, /Next steps/);
 });
 test("Verified Events API uses durable encrypted jobs, drops metadata, streams one reply and honors Stop before publishing", async (t) => {
   let wait = false;
@@ -241,7 +255,8 @@ test("Verified Events API uses durable encrypted jobs, drops metadata, streams o
     ["chat.startStream", "chat.appendStream", "chat.stopStream"],
   );
   assert.ok(streams().every((c) => c.channel === channel));
-  assert.match(streams()[2].markdown_text, /What changed/);
+  assert.match(streams()[1].markdown_text, /What changed/);
+  assert.equal(streams()[2].markdown_text, undefined);
   wait = true;
   const response = await f.signed(
     envelope(message("brief: private input"), "EvAgent2"),
@@ -356,25 +371,59 @@ test("All new response kinds run without tools and reject unsafe or ungrounded c
 
 test("A free-text DM uses only the signed actor’s message and delivers structured coaching without dashboard records", async (t) => {
   const question = "How can I talk to Sam about slow code reviews?";
-  const f = await setup(t, { slack(call) {
-    if (call.method === "conversations.replies") {
-      assert.equal(call.channel, channel);
-      assert.equal(call.ts, ts);
-      assert.equal(call.latest, ts);
-      assert.equal(call.limit, "15");
-      return Response.json({ ok: true, messages: [message(question)] });
-    }
-  } });
+  const f = await setup(t);
   await f.event(message(question));
+  // A top-level message needs no thread read: its sealed text is in the job.
+  assert.ok(!f.calls.some((c) => c.method === "conversations.replies"));
   const body = f.prompts.at(-1);
   assert.equal(body.text.format.name, "manager_conversation");
   assert.equal(JSON.parse(body.input).manager_message, question);
   assert.equal(JSON.parse(body.input).goal, "");
   assert.deepEqual(body.tools, []);
-  const delivered = f.calls.find(c => c.method === "chat.stopStream");
-  assert.match(delivered.markdown_text, /\*\*Try saying\*\*\n“/);
-  assert.match(delivered.markdown_text, /\*\*Next steps\*\*\n•/);
-  assert.ok(!JSON.stringify(classify(message(question))).includes(question));
+  const delivered = f.calls.find(c => c.method === "chat.appendStream").markdown_text;
+  assert.match(delivered, /^\*\*Start with one specific review that waited\*\*\n\n- Pick/);
+  assert.match(delivered, /\*\*Try saying\*\*\n> “What changed/);
+  assert.match(delivered, /\*\*Next steps\*\*\n1\. Choose/);
+  assert.equal(
+    await f.one(null, "(select count(*)::int from chief_private.performance_jobs where details::text like '%Sam%')"),
+    0,
+  );
+});
+
+test("A follow-up in a coaching thread reads the thread and answers in context", async (t) => {
+  const reply = { ...message("Thread follow-up"), ts: "1700000000.000003", thread_ts: ts };
+  const rows = [
+    message("How can I talk to Sam about slow code reviews?"),
+    { ...message("*Start with one review*"), user: "UBOT", bot_id: "BBOT", app_id: APP, thread_ts: ts, ts: "1700000000.000002" },
+    { ...message("not from this app"), user: "UOTHERBOT", bot_id: "BOTHER", app_id: "AOTHER", thread_ts: ts, ts: "1700000000.000002" },
+    { ...reply, text: "What if he gets defensive?" },
+  ];
+  const f = await setup(t, { slack(call) {
+    if (call.method === "conversations.replies") {
+      assert.equal(call.channel, channel);
+      assert.equal(call.ts, ts);
+      assert.equal(call.latest, reply.ts);
+      assert.equal(call.limit, "15");
+      return Response.json({ ok: true, messages: rows });
+    }
+  } });
+  await f.event(reply);
+  assert.ok(!f.calls.some((c) => c.method === "auth.test"));
+  const input = JSON.parse(f.prompts.at(-1).input);
+  assert.equal(input.manager_message, "What if he gets defensive?");
+  assert.deepEqual(input.earlier_in_thread.map((x) => x.role), ["manager", "coach"]);
+  assert.doesNotMatch(f.prompts.at(-1).input, /not from this app/);
+});
+
+test("An unreadable thread gets one polite reply instead of silence or a guess", async (t) => {
+  const f = await setup(t, { slack(call) {
+    if (call.method === "conversations.replies") return Response.json({ ok: false, error: "internal_error" });
+  } });
+  await f.event({ ...message("Thread follow-up"), ts: "1700000000.000003", thread_ts: ts });
+  assert.equal(f.prompts.length, 0);
+  const visible = f.calls.filter((c) => ["chat.appendStream", "chat.postMessage"].includes(c.method));
+  assert.equal(visible.length, 1);
+  assert.match(visible[0].markdown_text, /couldn’t load this thread/);
 });
 
 test("Rehearsal follows the private thread, debriefs, and returns to ordinary coaching", async (t) => {
@@ -393,7 +442,7 @@ test("Rehearsal follows the private thread, debriefs, and returns to ordinary co
     await f.event(event);
   };
   await turn("rehearse: Walk me through yesterday’s review.", "000001");
-  rows.push({ ...message(answer.roleplay.reply), user: "UBOT", bot_id: "BBOT", thread_ts: ts, ts: "1700000000.000002" },
+  rows.push({ ...message("*Practice partner*\n\n“" + answer.roleplay.reply + "”"), user: "UBOT", bot_id: "BBOT", app_id: APP, thread_ts: ts, ts: "1700000000.000002" },
     { ...message("other user secret"), user: "UOTHER", thread_ts: ts, ts: "1700000000.000003" },
     { ...message("other bot secret"), user: "UOTHERBOT", bot_id: "BOTHER", thread_ts: ts, ts: "1700000000.000004" });
   await turn("How did you choose your priorities?", "000005");
@@ -401,7 +450,12 @@ test("Rehearsal follows the private thread, debriefs, and returns to ordinary co
   assert.doesNotMatch(f.prompts.at(-1).input, /other (user|bot) secret/);
   await turn("debrief", "000006");
   assert.equal(f.prompts.at(-1).text.format.name, "manager_practice_debrief");
-  assert.match(f.calls.findLast(c => c.method === "chat.stopStream").markdown_text, /What landed.*One risk.*Try this line/s);
+  assert.match(f.calls.findLast(c => c.method === "chat.appendStream").markdown_text, /What landed.*One risk.*Try this line.*Practice ended/s);
+  // Turn text never reaches the database: replies in the thread carry only a ts.
+  assert.equal(
+    await f.one(null, "(select count(*)::int from chief_private.performance_jobs where details::text ~* 'priorit|debrief|encrypted' and details->>'message' is not null)"),
+    0,
+  );
   await turn("Help me plan next week", "000007");
   assert.equal(f.prompts.at(-1).text.format.name, "manager_conversation");
   assert.doesNotMatch(f.prompts.at(-1).input, /prioritise/);
@@ -431,13 +485,14 @@ test("Timeout and 5xx retry once and deliver the playbook, including when stream
     assert.equal(posts.length, 1);
     assert.equal(posts[0].channel, channel);
     assert.equal(posts[0].thread_ts, ts);
-    assert.match(posts[0].text, /Try saying.*Next steps.*AI was unavailable/s);
+    assert.match(posts[0].text, /Try saying.*Next steps.*Scripted playbook · AI unavailable/s);
+    assert.doesNotMatch(posts[0].text, /\*\*/);
   }
   delete f.config.OPENAI_DAILY_BUDGET_CENTS;
   const before = f.prompts.length;
   await f.event(message("prep: Tomorrow’s review"));
   assert.equal(f.prompts.length, before);
-  assert.match(f.calls.findLast(c => c.method === "chat.postMessage").text, /playbook answer/);
+  assert.match(f.calls.findLast(c => c.method === "chat.appendStream").markdown_text, /Scripted playbook/);
 });
 
 test("Slack formatting strips user-controlled mentions, links and mrkdwn", () => {
@@ -461,7 +516,50 @@ test("Named-report coaching retries malformed output with the same scoped eviden
   const input = JSON.parse(f.prompts[0].input);
   assert.match(input.goal, /hand-off guide/);
   assert.doesNotMatch(f.prompts[0].input, /Private unselected notes|manager_id|company_id/);
-  const result = f.calls.findLast(c => c.method === "chat.stopStream").markdown_text;
+  const result = f.calls.findLast(c => c.method === "chat.appendStream").markdown_text;
   assert.match(result, /review window/);
   assert.doesNotMatch(result, /UOTHER|unavailable/);
+});
+
+test("With an empty dashboard every DM flow and suggested prompt ends in exactly one useful reply", async (t) => {
+  const reply = {
+    conversation: advisory, meeting_prep: advisory, followups: advisory, weekly_digest: advisory,
+    feedback_opening: advisory, roleplay: { reply: "Sure, what did you want to talk about?" },
+    capture_extract: { action: "Send the revised copy", owner: "Report", date: "", check: "Which date works for the revised copy?" },
+  };
+  const f = await setup(t, {
+    response: (body) => Response.json(responseFixture(body.model, reply[body.text.format.name.slice(8)])),
+  });
+  const empty = Object.fromEntries(Object.entries(f.data).map(([k, v]) => [k, Array.isArray(v) ? [] : v]));
+  const [{ revision }] = await f.as(f.manager, "select revision from public.manager_spaces");
+  await f.one(f.manager, "save_dashboard($1,$2,$3)", f.target, revision, empty);
+  await f.pair();
+  let n = 10;
+  for (const [text, kind, expected] of [
+    ["prep: 1:1 with Sam tomorrow about his review backlog", "meeting_prep", /Try saying/],
+    ["prep:", "meeting_prep", /Next steps/],
+    ["notes: Sam will send the revised copy. We'll check on Friday.", "capture_extract", /Proposed agreement · nothing saved/],
+    ["digest:", "weekly_digest", /Next steps/],
+    ["explain: why is the launch slipping?", "followups", /Next steps/],
+    ["feedback: Sam missed the standup twice", "feedback_opening", /Try saying/],
+    ["rehearse: I need to tell Sam his reviews are blocking the team", "roleplay", /Practice partner.*You’re on/s],
+    ["Prep my next 1:1", "meeting_prep", /Try saying/],
+    ["Rehearse tough feedback", null, /Let’s rehearse/],
+    ["What's slipping on my team?", "followups", /Next steps/],
+    ["Capture notes from a 1:1", null, /What did you agree/],
+  ]) {
+    // Stay under the real 6-per-minute coaching limit between flows.
+    await f.as(null, "update chief_private.coach_usage set requested = requested - interval '2 minutes'");
+    const before = f.prompts.length, start = f.calls.length;
+    await f.event({ ...message(text), ts: "1700000002." + String(n++).padStart(6, "0") });
+    const visible = f.calls.slice(start).filter((c) => ["chat.appendStream", "chat.postMessage"].includes(c.method));
+    assert.equal(visible.length, 1, text);
+    assert.match(visible[0].markdown_text, expected, text);
+    assert.doesNotMatch(visible[0].markdown_text, /Scripted playbook/, text);
+    if (kind) {
+      assert.equal(f.prompts.length, before + 1, text);
+      assert.equal(f.prompts.at(-1).text.format.name, "manager_" + kind, text);
+    } else assert.equal(f.prompts.length, before, text);
+  }
+  assert.doesNotMatch(f.prompts.map((p) => p.input).join("\n"), /hand-off guide|Maya/);
 });

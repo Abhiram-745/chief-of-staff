@@ -19,8 +19,17 @@ export const slackText = (value) => String(value || "")
   .replace(/[@<>*_~`|\[\]\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/gi, " ")
   .replace(/&/g, "&amp;").replace(/\s+/g, " ").trim();
 
+// Inputs up to this size are sealed into the job, so a top-level message
+// never needs a thread read. The job details stay under the queue's limit.
+const sealable = (value) =>
+  value.length <= 3000 && new TextEncoder().encode(value).byteLength <= 6000;
+const prefix = /^(prep|brief|rehearse|feedback|notes|draft|digest|explain):\s*/i;
+
 // Never persist an ordinary message, file, channel context, session title,
 // reaction or other Slack history. Deliberate inputs expire with the job.
+// Replies inside a thread (role-play turns, notes, follow-up questions) are
+// never sealed: the job carries only their ts and the text is read back from
+// Slack when the job runs.
 export function classify(event) {
   if (event?.bot_id || event?.subtype || event?.is_ext_shared_channel)
     return null;
@@ -50,11 +59,23 @@ export function classify(event) {
   const save = value.match(/^save:\s*([\s\S]{1,1200})$/i);
   if (save && save[1].trim())
     return { kind: "save", input: save[1].trim(), channel: event.channel };
+  if (
+    !timestamp(event.ts) ||
+    !timestamp(thread) ||
+    /^(?:menu|help)$|^link(?:$|\s)|^save:/i.test(value)
+  )
+    return { kind: "menu", channel: event.channel };
+  const top = thread === event.ts;
   const format = value.match(
-    /^(prep|brief|rehearse|feedback|notes|draft|digest|explain):\s*([\s\S]{1,3000})$/i,
+    /^(prep|brief|rehearse|feedback|notes|draft|digest|explain):\s*([\s\S]{0,3000})$/i,
   );
   const i = prompts.findIndex((p) => p.message === value);
-  if (timestamp(thread) && (i >= 0 || format)) {
+  const base = { kind: "agent", channel: event.channel, thread };
+  if (i >= 0)
+    return { ...base, mode: ["brief", "rehearse", "signal_explain", "capture_extract"][i], input: "" };
+  const content = format ? format[2].trim() : value;
+  const carry = top && sealable(content) ? { input: content } : { message: event.ts };
+  if (format) {
     const kinds = {
       prep: "prep",
       brief: "brief",
@@ -65,21 +86,9 @@ export function classify(event) {
       digest: "digest",
       explain: "signal_explain",
     };
-    return {
-      kind: "agent",
-      channel: event.channel,
-      thread,
-      mode: format
-        ? kinds[format[1].toLowerCase()]
-        : ["brief", "rehearse", "signal_explain", "capture_extract"][i],
-      ...(format && format[2].length > 1200 && timestamp(event.ts)
-        ? { message: event.ts }
-        : { input: format?.[2]?.trim() || "" }),
-    };
+    return { ...base, mode: kinds[format[1].toLowerCase()], ...carry };
   }
-  if (!timestamp(event.ts) || !timestamp(thread) || /^(?:menu|help)$|^link(?:$|\s)|^save:/i.test(value))
-    return { kind: "menu", channel: event.channel };
-  return { kind: "agent", mode: "conversation", channel: event.channel, thread, message: event.ts };
+  return { ...base, mode: "conversation", ...carry };
 }
 
 const modes = {
@@ -87,20 +96,59 @@ const modes = {
   signal_explain: "followups", digest: "weekly_digest", rehearse: "roleplay",
   draft: "capture_extract", capture_extract: "capture_extract", conversation: "conversation",
 };
-const offline = "AI was unavailable. Here’s a playbook answer.";
-function render(kind, p) {
-  const quote = value => "“" + slackText(value) + "”";
-  if (kind === "roleplay") return ["Practice partner", quote(p.reply)];
-  if (kind === "practice_debrief") return ["Practice debrief", "*What landed*\n" + slackText(p.landed),
-    "*One risk*\n" + slackText(p.risk), "*Try this line*\n" + quote(p.wording)];
-  if (kind === "capture_extract") return ["Proposed agreement · nothing saved",
-    "*Action*\n" + slackText(p.action || "Choose one action to confirm."),
-    "*Owner and date*\n" + slackText(p.owner) + " · " + slackText(p.date || "date unconfirmed"),
-    "*Check together*\n" + slackText(p.check), "Use /chief notes to review and confirm."];
-  return [slackText(p.headline), "*How to approach it*\n• " + slackText(p.approach),
-    "*Listen for*\n• " + slackText(p.listen_for), "*Try saying*\n" + quote(p.wording),
-    "*Next steps*\n" + p.next_steps.map(x => "• " + slackText(x)).join("\n")];
+
+// Replies are built once and serialised twice: Slack mrkdwn for
+// chat.postMessage and standard Markdown for the streaming API. Model text
+// always passes through slackText, so only these markers create formatting.
+const styles = {
+  mrkdwn: { bold: (x) => "*" + x + "*", bullet: "• " },
+  markdown: { bold: (x) => "**" + x + "**", bullet: "- " },
+};
+const quote = (value) =>
+  "“" + slackText(value).replace(/^["“”']+|["“”']+$/g, "").trim() + "”";
+const words = (list) => list.map(slackText).filter(Boolean);
+export function render(kind, p, flavor = "mrkdwn") {
+  const { bold, bullet } = styles[flavor];
+  if (kind === "roleplay") return [bold("Practice partner"), quote(p.reply)];
+  if (kind === "practice_debrief")
+    return [
+      bold("Practice debrief"),
+      bold("What landed") + "\n" + slackText(p.landed),
+      bold("One risk") + "\n" + slackText(p.risk),
+      bold("Try this line") + "\n> " + quote(p.wording),
+    ];
+  if (kind === "capture_extract")
+    return [
+      bold("Proposed agreement · nothing saved"),
+      bold("Action") + "\n" + (slackText(p.action) || "Choose one action to confirm."),
+      bold("Owner and date") + "\n" + slackText(p.owner) + " · " + (slackText(p.date) || "date unconfirmed"),
+      bold("Check together") + "\n" + slackText(p.check),
+      "Use /chief notes to review and confirm it. Nothing from this thread was saved.",
+    ];
+  return [
+    bold(slackText(p.headline)),
+    words(p.points).map((x) => bullet + x).join("\n"),
+    bold("Try saying") + "\n> " + quote(p.wording),
+    bold("Next steps") + "\n" + words(p.next_steps).map((x, i) => i + 1 + ". " + x).join("\n"),
+  ];
 }
+const note = () =>
+  "_Scripted playbook · AI unavailable. This is general guidance, not tailored to your message._";
+const reply = (build) => (flavor) => build(styles[flavor].bold, flavor);
+const fixed = (title, ...lines) => reply((bold) => [bold(title), ...lines]);
+const unreadable = fixed(
+  "I couldn’t load this thread just now",
+  "So I haven’t answered that message yet. Send it again in a moment, or start a new message outside this thread.",
+);
+const greeting = reply((bold, flavor) => [
+  bold("Hi, I’m your private coaching assistant"),
+  "Ask me anything about leading your team, for example:\n" +
+    styles[flavor].bullet + "How do I tell Sam his code reviews are too slow without demotivating him?\n" +
+    styles[flavor].bullet + "Priya seems disengaged and our 1:1 is tomorrow. What should I ask?",
+  "Or start a message with prep:, rehearse:, notes:, digest: or explain:. Nothing here is saved unless you type save: before it.",
+]);
+const playbookReply = (kind, history) =>
+  reply((_, flavor) => [...render(kind, dmPlaybook(kind, history), flavor), note()]);
 
 async function coachingContext(s, kind, input) {
   const home = await s.read("home");
@@ -111,10 +159,11 @@ async function coachingContext(s, kind, input) {
   const people = records?.people || [];
   if (["weekly_digest", "followups"].includes(kind)) {
     const signals = (records?.signals || []).filter(x => ["new", "sent"].includes(x.state) && x.kind !== "recognise");
-    context.summary = JSON.stringify({ overdueFollowups: home.overdue, upcomingMeetings: home.upcoming,
-      activeSignals: signals.length, workItems: home.work?.count, staleWorkData: home.work?.stale,
+    context.summary = JSON.stringify({ overdueFollowups: home.overdue ?? 0, upcomingMeetings: home.upcoming ?? 0,
+      activeSignals: signals.length, workItems: home.work?.count ?? 0, staleWorkData: Boolean(home.work?.stale),
+      peopleOnDashboard: people.length,
       ...(kind === "followups" && { signals: signals.slice(0, 3).map(x => [x.why, x.unknown]) }) });
-    if (kind === "followups") context.commitments = people.flatMap(p => p.commitments).sort((a,b) =>
+    if (kind === "followups") context.commitments = people.flatMap(p => p.commitments || []).sort((a,b) =>
       (a.date || "9999").localeCompare(b.date || "9999")).slice(0,3);
   } else {
     const words = value => (value || "").toLowerCase().replace(/[’']s\b/g, "").match(/[\p{L}\p{N}-]+/gu) || [];
@@ -122,17 +171,17 @@ async function coachingContext(s, kind, input) {
     const matches = people.filter(p => tokens.includes(words(p.name)[0]));
     let person = matches.length === 1 ? matches[0] : null;
     if (!input && kind === "meeting_prep") {
-      person = people.flatMap(p => p.meetings.map(m => ({person:p, start:Date.parse(m.start)})))
+      person = people.flatMap(p => (p.meetings || []).map(m => ({person:p, start:Date.parse(m.start)})))
         .filter(m => m.start >= Date.now()).sort((a,b) => a.start - b.start)[0]?.person;
     }
-    if (kind === "conversation") context.summary = JSON.stringify({
+    if (kind === "conversation" && people.length) context.summary = JSON.stringify({
       overdueFollowups: home.overdue, upcomingMeetings: home.upcoming,
     });
     if (person) {
       const details = await s.performance("context", person.id);
       if (details) Object.assign(context, { goal: details.goal,
         ...(kind !== "roleplay" && { memory: details.memory }),
-        commitments: details.commitments, update: details.evidence?.map(x => x.title).join(" · ") });
+        commitments: details.commitments || [], update: details.evidence?.map(x => x.title).join(" · ") });
     }
   }
   return { context, revision: home.revision, technique: home.preferences?.technique };
@@ -140,37 +189,56 @@ async function coachingContext(s, kind, input) {
 
 async function answer(s, job, config) {
   let input = "";
-  let kind = modes[job.data.mode] || "conversation", history;
+  let kind = modes[job.data.mode] || "conversation", history, earlier;
   if (job.data.encrypted) input = await unseal(config.key, {
     company: job.data.team, team: job.data.actor + ":" + job.data.receipt, sealed: job.data.encrypted,
   });
-  if (job.data.message) {
-    const turn = await readTurn(s, job);
+  else if (job.data.message) {
+    let turn;
+    try {
+      turn = await readTurn(s, job);
+    } catch {
+      return unreadable;
+    }
     input = turn.input;
     if (job.data.mode !== "conversation") {
-      input = input.slice(input.indexOf(":") + 1).trim();
+      input = input.replace(prefix, "").trim();
     } else if (turn.active) {
-      kind = /^(debrief|stop|end)$/i.test(input) ? "practice_debrief" : "roleplay";
+      kind = /^(?:debrief|stop|end)\W*$/i.test(input) ? "practice_debrief" : "roleplay";
       history = turn.history;
     } else if (turn.capture) kind = "capture_extract";
+    else if (turn.recent.length) earlier = turn.recent;
   }
+  if (kind === "conversation" && !earlier &&
+    /^(?:hi|hey|hello|hiya|yo|thanks|thank you|thx|ty|cheers)\b[\s!.?]*(?:there)?[\s!.?]*$/i.test(input))
+    return greeting;
   if (kind === "capture_extract" && !input)
-    return ["What did you agree in the 1:1?", "Reply in this thread with your notes. I’ll pull out one proposed action, owner and date for you to review."];
+    return fixed("What did you agree in the 1:1?",
+      "Reply in this thread with your notes. I’ll pull out one proposed action, owner, date and check for you to review. Nothing is saved.");
   if (kind === "roleplay" && !input)
-    return ["Let’s rehearse the conversation.", "Reply in this thread with what you’d say first. I’ll play your report. Type *debrief* when you want feedback."];
-  const focus = kind === "roleplay" && history?.length ? history[0].text : input;
+    return fixed("Let’s rehearse the conversation",
+      "Reply in this thread with the situation and what you’d say first. I’ll play your report. Type debrief when you want feedback.");
+  const focus = [history?.[0]?.text, earlier?.[0]?.text, input].filter(Boolean).join(" ");
   const snapshot = await coachingContext(s, kind, focus);
   const result = await s.generate({ kind, input,
     technique: ["roleplay","practice_debrief","feedback_opening"].includes(kind) ? "feedback" : snapshot.technique || "blocker",
-    context: { ...snapshot.context, history } });
+    context: { ...snapshot.context, history: history || earlier } });
   if (JSON.stringify(snapshot) !== JSON.stringify(await coachingContext(s, kind, focus)))
-    throw Error("Context changed");
-  const lines = render(kind, result.suggestion);
-  if (kind === "roleplay" && !history) lines.push("Reply in this thread to practise, or type *debrief*.");
-  if (result.source !== "openai") lines.push(offline);
-  return lines;
+    throw Object.assign(Error("Context changed"), { kind, history });
+  return reply((_, flavor) => {
+    const lines = render(kind, result.suggestion, flavor);
+    if (kind === "roleplay" && !history?.length)
+      lines.push("You’re on: reply in this thread with what you’d say. Type debrief when you want feedback.");
+    if (kind === "practice_debrief")
+      lines.push("Practice ended. Start another any time with rehearse: and the situation.");
+    if (result.source !== "openai") lines.push(note());
+    return lines;
+  });
 }
 
+// Every agent job ends in exactly one visible reply: the AI answer, the
+// playbook with a note, or a polite error. The complete text goes out in a
+// single write, so a failed stream can fall back to one chat.postMessage.
 async function stream(s, job, config, { check, begin }) {
   const { thread, channel } = job.data;
   const state = status => s.call("agents.sessions.setStatus", {
@@ -179,48 +247,50 @@ async function stream(s, job, config, { check, begin }) {
   let open;
   try {
     await state("processing").catch(() => {});
-    let lines;
+    let output;
     try {
-      lines = await answer(s, job, config);
-    } catch {
-      lines = [...render("conversation", dmPlaybook("conversation")), offline];
+      output = await answer(s, job, config);
+    } catch (error) {
+      const kind = error?.kind;
+      output = playbookReply(
+        ["roleplay", "practice_debrief", "meeting_prep", "followups", "weekly_digest", "feedback_opening"]
+          .includes(kind) ? kind : "conversation",
+        error?.history,
+      );
     }
     if (!(await check())) return false;
     await begin();
-    const message = lines.join("\n\n").slice(0, 2950);
-    const headline = lines[0];
+    const text = output("mrkdwn").join("\n\n").slice(0, 2950);
+    const markdown = output("markdown").join("\n\n").slice(0, 2950);
     const post = () => s.call("chat.postMessage", {
-      channel, thread_ts: thread, text: message,
+      channel, thread_ts: thread, text,
       mrkdwn: true, parse: "none", unfurl_links: false, unfurl_media: false,
     });
     try {
       const started = await s.call("chat.startStream", { channel, thread_ts: thread });
       if (!timestamp(started?.ts)) throw Error("No stream");
       open = started.ts;
-      if (!(await check())) return false;
-      await s.call("chat.appendStream", { channel, ts: open, markdown_text: headline });
     } catch {
-      // Only the headline could have reached this stream. The complete reply
-      // has one delivery attempt, even when the append outcome is ambiguous.
+      // Nothing reached the thread, so one ordinary message carries the reply.
       if (!(await check())) return false;
       await post();
       return;
     }
     if (!(await check())) return false;
     try {
-      // Streaming accepts Markdown, whereas chat.postMessage accepts mrkdwn.
-      await s.call("chat.stopStream", {
-        channel, ts: open, markdown_text: message.slice(headline.length).replaceAll("*", "**"),
-      });
-      open = null;
+      await s.call("chat.appendStream", { channel, ts: open, markdown_text: markdown });
     } catch (error) {
-      // Slack explicitly rejected this final write. An ambiguous final write
+      // Slack explicitly rejected the only content write. An ambiguous write
       // propagates to the queue and is never replayed.
       if (!error?.rejected) throw error;
+      await s.call("chat.stopStream", { channel, ts: open }).catch(() => {});
+      open = null;
       if (!(await check())) return false;
       await post();
+      return;
     }
   } finally {
+    // The reply is already visible; closing the stream is best effort.
     if (open) await s.call("chat.stopStream", { channel, ts: open }).catch(() => {});
     await state("active").catch(() => {});
   }

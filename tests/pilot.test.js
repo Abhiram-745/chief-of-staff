@@ -225,13 +225,23 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
   await click("done", key);
   assert.equal((await latest()).dashboard.tasks[0].done, true);
   assert.match(JSON.stringify(view()), /Done/);
-  assert.ok(
-    calls.every((c) =>
-      c.method === "chat.postMessage"
-        ? c.channel === "DM123"
-        : c.method.startsWith("views."),
-    ),
+  await dm("How do I help Maya with the hand-off?", "EvCoach");
+  const coached = calls.findLast((c) => c.method === "chat.appendStream");
+  assert.equal(coached.channel, "DM123");
+  assert.match(coached.markdown_text, /Try saying/);
+  // Every Slack write or read targets only the actor's own DM, or a view.
+  // The DM coaching path adds thread-scoped status, stream and reply calls.
+  const dmMethods = new Set([
+    "chat.postMessage", "chat.startStream", "chat.appendStream", "chat.stopStream",
+    "agents.sessions.setStatus", "assistant.threads.setSuggestedPrompts",
+    "conversations.replies",
+  ]);
+  const offDm = calls.filter((c) =>
+    c.method.startsWith("views.")
+      ? false
+      : !dmMethods.has(c.method) || (c.channel ?? c.channel_id) !== "DM123",
   );
+  assert.deepEqual(offDm, []);
   assert.ok(
     calls
       .filter((c) => c.method === "chat.postMessage")
