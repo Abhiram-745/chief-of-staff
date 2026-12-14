@@ -37,7 +37,7 @@ instructions.slipping =
   "Summarise what may be slipping in the supplied open commitments and meetings: overdue commitments first, then commitments due soon, then meetings that may need an agreed outcome. Describe commitments and conversations, never people. In next, suggest one concrete next step for the manager.";
 instructions.tone =
   "Review the tone of the manager’s feedback draft. Good feedback names a specific observation and its impact, and ends with an open question. Flag labels, absolutes and assumed intent. In summary, say briefly how the draft is likely to land and why. In rewrite, propose a version that keeps the manager’s meaning and facts, in their voice, without adding new facts.";
-instructions.roleplay =
+instructions.practice_turn =
   "You are playing the persona in the supplied practice scenario so the manager can rehearse a conversation. In reply, answer the manager’s latest message in the first person as that persona: realistic and human, not a pushover. Stay guarded or defensive when the manager is vague or judgemental, and open up only when they are specific, curious or supportive. Stay within the scenario setup and do not invent serious new facts. In tip, give the manager one short coaching hint about their latest message.";
 instructions.debrief =
   "Debrief the manager’s practice conversation with the supplied scenario persona. In worked, name what the manager did well, citing their own wording where useful. In adjust, name at most three things to do differently. In retry, write one better first-person opening line the manager could use next time.";
@@ -54,12 +54,12 @@ fields.digest = { question: 240, next: 240 };
 fields.ask = { answer: 600, next: 240 };
 fields.slipping = { summary: 360, next: 240 };
 fields.tone = { summary: 240, rewrite: 600 };
-fields.roleplay = { reply: 360, tip: 240 };
+fields.practice_turn = { reply: 360, tip: 240 };
 fields.debrief = { worked: 400, adjust: 400, retry: 360 };
 // Kinds read from the manager's own commitments and meetings.
 const team = (kind) => kind === "ask" || kind === "slipping";
 // Practice kinds use no team data at all.
-const practice = (kind) => kind === "roleplay" || kind === "debrief";
+const practice = (kind) => kind === "practice_turn" || kind === "debrief";
 const extraction = (kind) => kind === "draft" || kind === "capture_extract";
 const owners = ["Me", "Report", "Unknown"];
 function formatFor(kind) {
@@ -206,7 +206,7 @@ function project(kind, context, input, scenario, history) {
       meetings: agenda(context.meetings),
     };
   if (kind === "tone") return { draft: input };
-  if (kind === "roleplay")
+  if (kind === "practice_turn")
     return {
       scenario: persona(scenario),
       history: turns(history, ""),
@@ -301,7 +301,7 @@ const asked = {
   search: "Open the matching follow-ups and confirm the next date.",
 };
 function practiced(kind, input, scenario, history) {
-  if (kind === "roleplay") {
+  if (kind === "practice_turn") {
     const t = roleplayTurn(scenario, history, input);
     return { reply: t.reply, tip: t.hint.tip };
   }
@@ -375,7 +375,7 @@ function local(kind, context, input, technique, scenario, history) {
   return t;
 }
 
-const limits = { ask: 400, roleplay: 600, debrief: 600 };
+const limits = { ask: 400, practice_turn: 600, debrief: 600 };
 const roles = ["you", "them"];
 function conversation(history) {
   return (
@@ -418,7 +418,7 @@ export function invalid({
     return (
       !scenarios.some((s) => s.id === scenario) ||
       !conversation(history) ||
-      (kind === "roleplay" && !input.trim())
+      (kind === "practice_turn" && !input.trim())
     );
   if (kind === "tone") return !input.trim();
   return (
@@ -451,7 +451,7 @@ export async function coach(
   // The client tracks role-play progress from the same deterministic reading
   // of the manager's message, whichever source wrote the reply.
   const progress =
-    kind === "roleplay"
+    kind === "practice_turn"
       ? (({ stage, done }) => ({ stage, done }))(
           roleplayTurn(scenario, history, input),
         )
@@ -477,7 +477,7 @@ export async function coach(
       max_output_tokens: deeper ? 1200 : 720,
       reasoning: { effort: deeper ? "low" : "none" },
       instructions: [
-        kind === "roleplay"
+        kind === "practice_turn"
           ? "Help the manager practise a conversation. Use concise, natural language. The manager is practising this approved technique."
           : "Coach only the manager. Use concise, supportive language. Use only this approved technique.",
         playbook[technique].method,

@@ -18,7 +18,7 @@ const outputs = {
     summary: "Specific and fair, with an open question.",
     rewrite: "On Monday the release slipped. What happened from your side?",
   },
-  roleplay: {
+  practice_turn: {
     reply: "The plan depends on Security, and I can't get time with them.",
     tip: "Good question. Name the impact next.",
   },
@@ -64,8 +64,8 @@ const params = {
   ask: { kind: "ask", context, input: "What's overdue?", technique: "blocker" },
   slipping: { kind: "slipping", context, technique: "blocker" },
   tone: { kind: "tone", input: "You are always late with the report." },
-  roleplay: {
-    kind: "roleplay",
+  practice_turn: {
+    kind: "practice_turn",
     scenario: "deadline",
     history: [],
     input: "Daniel, the plan moved twice and the release team is waiting. What happened?",
@@ -114,7 +114,7 @@ test("each new kind falls back to the deterministic engine within field limits",
     { key: "" },
   );
   assert.doesNotMatch(JSON.stringify(unsafeTone.suggestion), /2\/5/);
-  const role = await coach(params.roleplay, { key: "" });
+  const role = await coach(params.practice_turn, { key: "" });
   assert.equal(role.stage, 1);
   assert.equal(role.done, false);
   assert.match(role.suggestion.reply, /Security|underestimated/);
@@ -159,9 +159,9 @@ test("the model sees only the projected fields for each kind", async () => {
         assert.deepEqual(Object.keys(input.scenario), ["persona", "role", "setup", "managerGoal"]);
         assert.equal(input.scenario.persona, "Daniel");
       }
-      if (kind === "roleplay") {
+      if (kind === "practice_turn") {
         assert.deepEqual(input.history, []);
-        assert.equal(input.message, params.roleplay.input);
+        assert.equal(input.message, params.practice_turn.input);
         assert.equal(result.stage, 1);
         assert.match(body.instructions, /playing the persona/);
       }
@@ -209,7 +209,7 @@ test("unsafe, ranking and malformed model output falls back", async () => {
     ],
     slipping: [{ summary: "Her performance rating is low." }, { next: "Fire this employee." }],
     tone: [{ rewrite: "Your score: 3/10." }, { summary: "@channel" }],
-    roleplay: [{ reply: "Who ranked me last?" }, { tip: "x".repeat(241) }],
+    practice_turn: [{ reply: "Who ranked me last?" }, { tip: "x".repeat(241) }],
     debrief: [{ worked: "You were in the top percentile." }, { retry: "Visit www.example.org" }],
   };
   for (const [kind, patches] of Object.entries(bad))
@@ -251,18 +251,18 @@ test("request bounds for ask, tone and role-play history", async () => {
   no({ ...params.tone, input: "x".repeat(1201) });
   no({ ...params.tone, input: "" });
   const turn = { role: "you", text: "What happened?" };
-  ok({ ...params.roleplay, history: Array(12).fill(turn) });
-  no({ ...params.roleplay, history: Array(13).fill(turn) });
-  no({ ...params.roleplay, history: [{ role: "boss", text: "Hi" }] });
-  no({ ...params.roleplay, history: [{ role: "you", text: "x".repeat(401) }] });
-  no({ ...params.roleplay, history: [{ role: "you", text: " " }] });
-  no({ ...params.roleplay, history: [{ role: "them", text: "Hi", stage: 4 }] });
-  no({ ...params.roleplay, history: [{ ...turn, notes: "extra" }] });
-  no({ ...params.roleplay, history: "not a list" });
-  no({ ...params.roleplay, input: "" });
-  no({ ...params.roleplay, input: "x".repeat(601) });
-  no({ ...params.roleplay, scenario: "custom" });
-  no({ ...params.roleplay, scenario: "toString" });
+  ok({ ...params.practice_turn, history: Array(12).fill(turn) });
+  no({ ...params.practice_turn, history: Array(13).fill(turn) });
+  no({ ...params.practice_turn, history: [{ role: "boss", text: "Hi" }] });
+  no({ ...params.practice_turn, history: [{ role: "you", text: "x".repeat(401) }] });
+  no({ ...params.practice_turn, history: [{ role: "you", text: " " }] });
+  no({ ...params.practice_turn, history: [{ role: "them", text: "Hi", stage: 4 }] });
+  no({ ...params.practice_turn, history: [{ ...turn, notes: "extra" }] });
+  no({ ...params.practice_turn, history: "not a list" });
+  no({ ...params.practice_turn, input: "" });
+  no({ ...params.practice_turn, input: "x".repeat(601) });
+  no({ ...params.practice_turn, scenario: "custom" });
+  no({ ...params.practice_turn, scenario: "toString" });
   ok({ ...params.debrief, input: "" });
   ok({ ...params.debrief, history: [] });
   no({ ...params.debrief, history: Array(13).fill(turn) });
@@ -290,8 +290,8 @@ test("the dashboard endpoint serves the five kinds from the signed-in manager's 
     { kind: "ask", input: "What's overdue?" },
     { kind: "ask", revision: 1, input: "Hi", technique: "custom" },
     { kind: "tone", input: "" },
-    { kind: "roleplay", scenario: "custom", input: "Hi" },
-    { kind: "roleplay", scenario: "deadline", input: "Hi", history: Array(13).fill({ role: "you", text: "Hi" }) },
+    { kind: "practice_turn", scenario: "custom", input: "Hi" },
+    { kind: "practice_turn", scenario: "deadline", input: "Hi", history: Array(13).fill({ role: "you", text: "Hi" }) },
     { kind: "debrief", scenario: "deadline", history: [{ role: "boss", text: "Hi" }] },
   ])
     assert.equal((await invoke(f.manager, body)).status, 400, JSON.stringify(body).slice(0, 60));
@@ -326,13 +326,13 @@ test("the dashboard endpoint serves the five kinds from the signed-in manager's 
   await reset();
   const role = await (
     await invoke(f.manager, {
-      kind: "roleplay",
+      kind: "practice_turn",
       scenario: "deadline",
       history: [{ role: "you", text: "Hi Daniel." }, { role: "them", text: "Hi.", stage: 0 }],
       input: "The plan moved twice and the release team is waiting. What happened?",
     })
   ).json();
-  assert.deepEqual(role, { source: "openai", label: mini, suggestion: outputs.roleplay, stage: 1, done: false });
+  assert.deepEqual(role, { source: "openai", label: mini, suggestion: outputs.practice_turn, stage: 1, done: false });
   assert.doesNotMatch(f.prompts.at(-1).input, /Maya|final copy|hand-off/);
 
   const debrief = await (

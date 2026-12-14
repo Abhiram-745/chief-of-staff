@@ -60,7 +60,7 @@ export function createAI({ client, space, inbox, revision }) {
     },
     async roleplay(scenario, history, message) {
       const base = local.roleplayTurn(scenario, history, message);
-      const data = await call("roleplay", {
+      const data = await call("practice_turn", {
         scenario,
         input: message.slice(0, 600),
         history: history.slice(-12).map(({ role, text }) => ({ role, text: text.slice(0, 400) })),

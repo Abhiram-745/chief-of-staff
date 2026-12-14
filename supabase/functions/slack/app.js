@@ -379,7 +379,7 @@ export function slackRuntime(env, waitUntil, request = fetch, offlineSource) {
   ) {
     const m = manager(target, who, null);
     // Practice and tone checks use no team data: membership is the only read.
-    if (["tone", "roleplay", "debrief"].includes(kind)) {
+    if (["tone", "practice_turn", "debrief"].includes(kind)) {
       const params = { kind, input, deeper, scenario, history };
       if (invalid(params)) return unavailable(400);
       if (!(await m.read("guard"))) return unavailable(403);
