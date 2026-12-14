@@ -104,6 +104,7 @@ export async function closedBrowserSmoke(db, race) {
         await page.getByRole("button", { name: "Refresh" }).waitFor();
       };
       await page.goto(origin);
+      await page.getByText("Workspace owner sign in", { exact: true }).click();
       await page.locator("[name=email]").fill(user.email);
       await page.locator("[name=password]").fill("fictional");
       await click("Sign in");

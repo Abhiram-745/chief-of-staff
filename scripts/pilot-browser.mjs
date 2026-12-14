@@ -191,6 +191,7 @@ export function pilotBrowser(f, integrations = true) {
       });
       await page.goto(preview);
       assert.equal(await button("Try the demo").count(), 0);
+      await page.getByText("Workspace owner sign in", { exact: true }).click();
       await page.locator("[name=email]").fill(account.email);
       await page.locator("[name=password]").fill("fictional");
       await click("Sign in");

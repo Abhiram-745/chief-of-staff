@@ -284,6 +284,7 @@ try {
     const click = (name) => button(name).click();
     const ready = () => page.waitForSelector(".app:not([inert])");
     await page.goto(origin);
+    await page.getByText("Workspace owner sign in", { exact: true }).click();
     await page.locator("[name=email]").fill(user.email);
     await page.locator("[name=password]").fill("fictional");
     await click("Sign in");

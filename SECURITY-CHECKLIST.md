@@ -30,7 +30,7 @@ Latest review **2026-12-13**. Baseline evidence covers `d089415` and the defensi
 ## Open items
 
 - [ ] **V2.2.2** Verify the validation trigger against supported existing snapshots before hosted rollout. Local SQL tests cover nested fields, types, dates, reference integrity and allowlists. Carry-forward timing is an app workflow rule. An explicit date edit can still move a task earlier.
-- [ ] **V3.4.3, V6, V7** Exercise production CSP, sign-in, email confirmation, recovery, session expiry and logout on the approved host. Review MFA, rate limits and email redirects. Browser smoke intercepts Auth and API calls.
+- [ ] **V3.4.3, V6, V7** Exercise production CSP, workspace owner sign-in, recovery, session expiry and logout on the approved host. Review MFA, rate limits and email redirects. Browser smoke intercepts Auth and API calls.
 - [ ] **V13.3.1, V13.3.4** Review hosted secret access, key backup and rotation. Rehearse recovery before installing customer workspaces.
 - [ ] **V15.1.1, V15.2.1** Assign owners and remediation windows. Verify hosted CI, require passing checks and review scanner pins. Add coverage when introducing another dependency ecosystem.
 - [ ] **V16.2.1, V16.3.2, V16.3.3** Review requirements for actor attribution, denied operations, protected export, deletion, alerts and infrastructure log redaction. The company activity list records successful transitions only. It is not a comprehensive audit trail.

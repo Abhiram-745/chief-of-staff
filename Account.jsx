@@ -74,7 +74,7 @@ export const client =
     ? createClient(url, publishable)
     : null;
 
-function Form({ children, action, submit }) {
+function Form({ children, action, submit, failureMessage }) {
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState("");
   return (
@@ -90,7 +90,7 @@ function Form({ children, action, submit }) {
           );
           setMessage(info || "");
         } catch (error) {
-          setMessage(error.message || "Please try again.");
+          setMessage(failureMessage || error.message || "Please try again.");
         } finally {
           setPending(false);
         }
@@ -106,50 +106,43 @@ function Form({ children, action, submit }) {
 }
 
 function SignIn({ demo }) {
-  const [signup, setSignup] = useState(false);
   return (
     <>
-      <h1>{signup ? "Create your account" : "Welcome back"}</h1>
-      <p>Plan your next 1:1 and keep track of the commitments you made.</p>
-      <Form
-        key={signup}
-        action={signup ? "Create account" : "Sign in"}
-        submit={async (fields) => {
-          const { error } = signup
-            ? await client.auth.signUp({
-                ...fields,
-                options: { emailRedirectTo: location.origin },
-              })
-            : await client.auth.signInWithPassword(fields);
-          if (error)
-            throw Error(
-              signup
-                ? "Couldn’t register. Check your email and password and try again."
-                : "Sign-in failed. Check your email, password and confirmation status.",
-            );
-          return signup
-            ? "Check your email to confirm your account, then sign in here."
-            : "";
-        }}
-      >
-        <label>
-          Work email
-          <input required name="email" type="email" autoComplete="email" />
-        </label>
-        <label>
-          Password
-          <input
-            required
-            name="password"
-            type="password"
-            minLength={signup ? 8 : 1}
-            autoComplete={signup ? "new-password" : "current-password"}
-          />
-        </label>
-      </Form>
-      <button onClick={() => setSignup(!signup)}>
-        {signup ? "Already registered? Sign in" : "Create an account"}
-      </button>
+      <h1>Use Performance OS in Slack</h1>
+      <p>
+        Open the Performance OS bot in Slack and send it a DM from the{" "}
+        <strong>Messages</strong> tab.
+      </p>
+      <p>
+        If you’re a member of the connected workspace, that’s all you need.
+        Performance OS creates your private account automatically, with no email
+        sign-up.
+      </p>
+      <details className="ownerSignIn">
+        <summary>Workspace owner sign in</summary>
+        <Form
+          action="Sign in"
+          failureMessage="Sign-in failed. Check your email and password."
+          submit={async (fields) => {
+            const { error } = await client.auth.signInWithPassword(fields);
+            if (error) throw error;
+          }}
+        >
+          <label>
+            Work email
+            <input required name="email" type="email" autoComplete="username" />
+          </label>
+          <label>
+            Password
+            <input
+              required
+              name="password"
+              type="password"
+              autoComplete="current-password"
+            />
+          </label>
+        </Form>
+      </details>
       {location.pathname === "/demo" && (
         <button onClick={demo}>Try the demo</button>
       )}
@@ -222,14 +215,14 @@ export function Account({ Dashboard }) {
       </SessionGate>
     );
   return (
-    <Shell>
+    <Shell landing>
       {user === undefined ? "Loading…" : <SignIn demo={() => setDemo(true)} />}
     </Shell>
   );
 }
-function Shell({ children }) {
+function Shell({ children, landing }) {
   return (
-    <div className="account">
+    <div className={landing ? "account accountLanding" : "account"}>
       <section>
         <div className="brand">
           <span className="mark">

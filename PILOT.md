@@ -72,7 +72,7 @@ Use [London Edge Function Secrets](https://supabase.com/dashboard/project/yqbpri
 
 ## Scheduling, acceptance and rollback
 
-Keep the existing inbox timer. After transport approval, an operator must restrict pg_net and run [the preflight](supabase/schedules/transport_preflight.sql). Stop on false. After explicit scope approval, enable the two Slack installation switches on Edge and the protected preview. Use **Connections → Add to Slack** as the fictional owner, then message the bot as a member of that workspace. Confirm the actual workspace and scopes before proceeding.
+Keep the existing inbox timer. After transport approval, an operator must restrict pg_net and run [the preflight](supabase/schedules/transport_preflight.sql). Stop on false. After explicit scope approval, enable the two Slack installation switches on Edge and the protected preview. Use **Workspace owner sign in** with the existing fictional owner account, then open **Connections → Add to Slack**. As a member of the connected workspace, DM the Performance OS bot from its **Messages** tab to get a private account automatically. Confirm the actual workspace and scopes before proceeding.
 
 When the worker and installation are verified, review [private_flows.sql](supabase/schedules/private_flows.sql) for the one-use worker wake. [private_projects.sql](supabase/schedules/private_projects.sql) handles optional Todoist checks separately. [private_coach.sql](supabase/schedules/private_coach.sql) handles counts-only Home refreshes. No schedule or extension should be added merely to test the web build.
 

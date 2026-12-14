@@ -240,3 +240,25 @@ test("preview operator pins protected project, repository and preview target", a
     assert.throws(() => previewPlan({ ...info, ...change }, sha));
   assert.throws(() => previewPlan(info, "main"));
 });
+
+test("the dashboard directs managers to Slack and offers existing owners password sign-in", () => {
+  const account = readFileSync("Account.jsx", "utf8");
+  assert.doesNotMatch(
+    account,
+    /signUp|create (?:an |your )?account|emailRedirectTo/i,
+  );
+  assert.doesNotMatch(
+    account,
+    /confirmation status|confirm your account|verify your email|email confirmation/i,
+  );
+  const landing = account.slice(
+    account.indexOf("function SignIn("),
+    account.indexOf("export function Invite("),
+  );
+  assert.match(landing, /Performance OS bot in Slack/);
+  assert.match(landing, /DM[\s\S]*Messages/);
+  assert.match(landing, /member of the connected workspace/);
+  assert.match(landing, /<summary>Workspace owner sign in<\/summary>/);
+  assert.match(landing, /client\.auth\.signInWithPassword\(/);
+  assert.match(landing, /Sign-in failed\. Check your email and password\./);
+});

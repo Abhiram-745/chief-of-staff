@@ -672,6 +672,42 @@ summary {
 .account .tabs {
   margin-top: 18px;
 }
+.accountLanding .ownerSignIn {
+  border-top: 1px solid var(--line);
+  margin-top: 24px;
+  padding-top: 8px;
+}
+.ownerSignIn summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 550;
+}
+@media (prefers-color-scheme: dark) {
+  .accountLanding {
+    color-scheme: dark;
+    color: #edf0f7;
+    background: #141821;
+    --line: #444d60;
+    --blue: #95afff;
+  }
+  .accountLanding section {
+    background: #202632;
+  }
+  .accountLanding p {
+    color: #c0c9da;
+  }
+  .accountLanding input {
+    background: #181d28;
+    border-color: #67738a;
+  }
+  .accountLanding button:hover {
+    background: #343e51;
+  }
+  .accountLanding .blue {
+    background: #3159ca;
+    color: white;
+  }
+}
 .initials {
   background: #e6efff;
   color: #2053ba;
