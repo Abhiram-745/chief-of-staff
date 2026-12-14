@@ -38,6 +38,7 @@ export function slackbotFixture(config, team, edge, provider, calls) {
     revocations: 0,
     proxyCalls: [],
     identityOverride: {},
+    messages: new Map(),
     identity: {
       ok: true,
       app_id: APP,
@@ -142,11 +143,12 @@ export function slackbotFixture(config, team, edge, provider, calls) {
       assert.equal(account.status, "ACTIVE");
       assert.equal(body.user_id, account.user_id);
       assert.equal(body.connected_account_id, account.id);
-      assert.equal(body.method, "POST");
+
       const base = "https://slack.com/api/";
       const method = body.endpoint.slice(base.length);
       // users.* only read query parameters on Slack's side, never a JSON body.
-      const query = ["users.info", "users.list"].includes(method);
+      assert.equal(body.method, method === "conversations.replies" ? "GET" : "POST");
+      const query = ["conversations.replies", "users.info", "users.list"].includes(method);
       assert.deepEqual(
         Object.keys(body).sort(),
         query
@@ -166,6 +168,7 @@ export function slackbotFixture(config, team, edge, provider, calls) {
       assert.equal(body.endpoint, base + method);
       assert.ok(
         [
+          "conversations.replies",
           "auth.test",
           "users.info",
           "users.list",
@@ -222,6 +225,7 @@ export function slackbotFixture(config, team, edge, provider, calls) {
         status: 200,
         data: {
           ok: true,
+          ...(method === "conversations.replies" && { messages: [bot.messages.get(body.body.ts)].filter(Boolean) }),
           ...(method === "chat.postMessage" &&
             body.body.text === "Performance OS · Private update" && {
               channel: "DM123",

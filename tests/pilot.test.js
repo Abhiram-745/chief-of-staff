@@ -84,11 +84,12 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
     JSON.stringify(calls.at(-1)),
     /Connect my account|Maya|hand-off/,
   );
-  await dm("How should I prepare?", "EvMenu");
+  assert.doesNotMatch(prompts.at(-1).input, /Maya|hand-off/);
+  await dm("menu", "EvMenu");
   const reply = calls.at(-1);
   assert.equal(reply.channel, "DM123");
   assert.match(JSON.stringify(reply), /Rehearse feedback/);
-  await dm("How should I prepare?", "EvMenu");
+  await dm("menu", "EvMenu");
   assert.equal(calls.at(-1), reply);
   await dm("save: I need to check the design hand-off", "EvSave");
   await dm("save: I need to check the design hand-off", "EvSave");
@@ -120,9 +121,9 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
     await viewTitle(await submit({ technique: "blocker", depth: "normal" })),
     "Chief of Staff",
   );
-  assert.equal(prompts[0].model, "gpt-5.4-mini");
-  assert.match(prompts[0].input, /Publish a clear hand-off/);
-  assert.doesNotMatch(prompts[0].input, /Maya Chen|unselected notes/);
+  assert.equal(prompts.at(-1).model, "gpt-5.4-mini");
+  assert.match(prompts.at(-1).input, /Publish a clear hand-off/);
+  assert.doesNotMatch(prompts.at(-1).input, /Maya Chen|unselected notes/);
   assert.match(
     JSON.stringify(view()),
     /What to raise.*Ask, don’t assume.*Try opening with/,
@@ -154,7 +155,7 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
     technique: "feedback",
     depth: "deep",
   });
-  assert.equal(prompts[1].model, "gpt-5.4");
+  assert.equal(prompts.at(-1).model, "gpt-5.4");
   assert.match(
     JSON.stringify(view()),
     /Possible reply.*Coaching tip.*Try saying/,
@@ -162,7 +163,7 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
   await click("notes_here");
   const raw = "Private draft only. I will send revised copy by 2042-05-05.";
   await submit({ notes: raw, depth: "normal" });
-  assert.deepEqual(Object.keys(JSON.parse(prompts[2].input)).sort(), [
+  assert.deepEqual(Object.keys(JSON.parse(prompts.at(-1).input)).sort(), [
     "notes",
     "today",
   ]);
@@ -224,13 +225,23 @@ test("signed private pilot loop from OAuth to approved brief, practice, reviewed
   await click("done", key);
   assert.equal((await latest()).dashboard.tasks[0].done, true);
   assert.match(JSON.stringify(view()), /Done/);
-  assert.ok(
-    calls.every((c) =>
-      c.method === "chat.postMessage"
-        ? c.channel === "DM123"
-        : c.method.startsWith("views."),
-    ),
+  await dm("How do I help Maya with the hand-off?", "EvCoach");
+  const coached = calls.findLast((c) => c.method === "chat.appendStream");
+  assert.equal(coached.channel, "DM123");
+  assert.match(coached.markdown_text, /Try saying/);
+  // Every Slack write or read targets only the actor's own DM, or a view.
+  // The DM coaching path adds thread-scoped status, stream and reply calls.
+  const dmMethods = new Set([
+    "chat.postMessage", "chat.startStream", "chat.appendStream", "chat.stopStream",
+    "agents.sessions.setStatus", "assistant.threads.setSuggestedPrompts",
+    "conversations.replies",
+  ]);
+  const offDm = calls.filter((c) =>
+    c.method.startsWith("views.")
+      ? false
+      : !dmMethods.has(c.method) || (c.channel ?? c.channel_id) !== "DM123",
   );
+  assert.deepEqual(offDm, []);
   assert.ok(
     calls
       .filter((c) => c.method === "chat.postMessage")
