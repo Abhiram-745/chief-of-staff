@@ -28,6 +28,7 @@ test("The deployed router uses Composio OAuth and fixed proxy endpoints only", a
   for (const method of [
     "channels.history",
     "conversations.history",
+    "conversations.replies",
     "auth.revoke",
     "users.lookupByEmail",
     "https://example.org",
@@ -36,6 +37,13 @@ test("The deployed router uses Composio OAuth and fixed proxy endpoints only", a
     await assert.rejects(bot.proxy({ toolkit: "slackbot" }, method, {}), {
       reason: "permission",
     });
+  }
+  const scope = { channel: "D123", thread: "1700000000.000001", message: "1700000000.000002" };
+  const query = { channel: scope.channel, ts: scope.thread, latest: scope.message, inclusive: true, limit: 15 };
+  for (const patch of [{ channel: "C123" }, { channel: "DOTHER" }, { ts: scope.message },
+    { latest: scope.thread }, { limit: 100 }, { include_all_metadata: true }]) {
+    await assert.rejects(bot.proxy({ toolkit: "slackbot" }, "conversations.replies",
+      { ...query, ...patch }, scope), { reason: "permission" });
   }
   assert.equal(bot.observe, undefined);
   assert.equal(

@@ -59,6 +59,7 @@ async function eventRequest(payload, team, backend) {
     return ack();
   }
   if (backend.enqueue) {
+    if (payload.is_ext_shared_channel) return ack();
     const action = classify(event);
     if (action && !(await backend.enqueue(team, event.user, receipt, action)))
       return denied();

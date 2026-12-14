@@ -296,3 +296,139 @@ test("only the signed-in pilot owner can compare fixed fictional cases and the c
   assert.equal(f.prompts.length, 8);
   await f.flush();
 });
+
+// Retry contract: one reservation, at most two attempts, one overall deadline.
+const dmRequest = {
+  kind: "conversation",
+  technique: "feedback",
+  input: "How do I tell Sam his code reviews are too slow without demotivating him?",
+  context: { today: "2042-05-01", commitments: [] },
+};
+const dmAnswer = {
+  headline: "Name one slow review and ask Sam what got in the way",
+  points: [
+    "Pick one recent review that waited more than a day and describe what happened and its effect on the release.",
+    "Ask Sam what is making reviews slow before you suggest anything. He may be overloaded or unclear on priority.",
+    "Agree one small change together, such as a daily review slot, and say how you will both know it is working.",
+  ],
+  wording: "Sam, the API review sat for two days last week and it held up the release. What’s getting in the way of reviews right now?",
+  next_steps: ["Raise it in your next 1:1 this week.", "Check in on the change in two weeks."],
+};
+function harness(script) {
+  const state = { reserved: 0, attempts: 0 };
+  const options = {
+    key,
+    reserve: async () => (state.reserved++, true),
+    backoff: 10,
+    request: async (_, opts) => {
+      const step = script[state.attempts++];
+      return step(opts);
+    },
+  };
+  return { state, run: (extra = {}) => coach(dmRequest, { ...options, ...extra }) };
+}
+const ok = (opts) => Response.json(responseFixture(JSON.parse(opts.body).model, dmAnswer));
+const status = (code) => () => new Response("{}", { status: code });
+// AbortSignal.timeout timers do not hold the event loop open; this one does.
+const hang = (opts) =>
+  new Promise((_, reject) => {
+    const alive = setTimeout(() => {}, 5000);
+    opts.signal.addEventListener("abort", () => {
+      clearTimeout(alive);
+      reject(opts.signal.reason);
+    });
+  });
+
+test("coach retries a 5xx once with a single budget reservation", async () => {
+  const h = harness([status(503), ok]);
+  const result = await h.run();
+  assert.equal(result.source, "openai");
+  assert.equal(result.suggestion.headline, dmAnswer.headline);
+  assert.deepEqual(h.state, { reserved: 1, attempts: 2 });
+});
+
+test("coach falls back after two 5xx responses with a labelled playbook", async () => {
+  const h = harness([status(500), status(502), ok]);
+  const result = await h.run();
+  assert.equal(result.source, "demo");
+  assert.match(result.label, /Playbook fallback · AI unavailable/);
+  assert.equal(result.suggestion.points.length >= 2, true);
+  assert.deepEqual(h.state, { reserved: 1, attempts: 2 });
+});
+
+test("coach retries a timeout and stays inside the overall cap", async () => {
+  const h = harness([hang, ok]);
+  const started = Date.now();
+  const result = await h.run({ timeout: 2000, attemptTimeout: 300, minimumRetry: 200 });
+  assert.equal(result.source, "openai");
+  assert.deepEqual(h.state, { reserved: 1, attempts: 2 });
+  assert.ok(Date.now() - started < 2000);
+
+  const slow = harness([hang, hang, ok]);
+  const begin = Date.now();
+  const timedOut = await slow.run({ timeout: 700, attemptTimeout: 400, minimumRetry: 100 });
+  const elapsed = Date.now() - begin;
+  assert.equal(timedOut.source, "demo");
+  assert.match(timedOut.label, /AI timed out/);
+  assert.deepEqual(slow.state, { reserved: 1, attempts: 2 });
+  assert.ok(elapsed >= 600 && elapsed < 1000, "elapsed " + elapsed);
+
+  // No retry is attempted when too little of the overall budget is left.
+  const late = harness([hang, ok]);
+  const capped = await late.run({ timeout: 500, attemptTimeout: 450, minimumRetry: 200 });
+  assert.equal(capped.source, "demo");
+  assert.equal(late.state.attempts, 1);
+});
+
+test("coach retries unusable output once, but never a 429, 401 or 400", async () => {
+  const bad = (opts) =>
+    Response.json(responseFixture(JSON.parse(opts.body).model, { ...dmAnswer, wording: "Email sam@example.org" }));
+  const h = harness([bad, ok]);
+  assert.equal((await h.run()).source, "openai");
+  assert.deepEqual(h.state, { reserved: 1, attempts: 2 });
+  const twice = harness([bad, bad]);
+  assert.match((await twice.run()).label, /unusable AI response/);
+  for (const [code, reason] of [[429, "rate limited"], [401, "access denied"], [400, "AI unavailable"]]) {
+    const once = harness([status(code), ok]);
+    const result = await once.run();
+    assert.equal(result.source, "demo");
+    assert.match(result.label, new RegExp(reason));
+    assert.deepEqual(once.state, { reserved: 1, attempts: 1 });
+  }
+});
+
+test("coach makes no provider call when the budget is unset or exhausted", async () => {
+  const h = harness([ok]);
+  const result = await h.run({ reserve: async () => false });
+  assert.equal(result.source, "demo");
+  assert.match(result.label, /usage limit reached/);
+  assert.equal(h.state.attempts, 0);
+});
+
+test("advisory DM answers must have 2–4 points, 1–3 next steps and a readable length", async () => {
+  for (const edit of [
+    { points: ["Only one point that is long enough to count as a point."] },
+    { points: [...dmAnswer.points, "Four.", "Five."] },
+    { next_steps: [] },
+    { next_steps: ["a", "b", "c", "d"] },
+    { headline: "Short", points: ["One idea.", "Two ideas."], wording: "Hi?", next_steps: ["Go."] },
+  ]) {
+    const reply = { ...dmAnswer, ...edit };
+    const h = harness([
+      (o) => Response.json(responseFixture(JSON.parse(o.body).model, reply)),
+      (o) => Response.json(responseFixture(JSON.parse(o.body).model, reply)),
+    ]);
+    assert.equal((await h.run()).source, "demo", JSON.stringify(edit));
+  }
+  // A harmless "@" is not a Slack mention and does not drop a good answer.
+  const at = { ...dmAnswer, next_steps: ["Book 20 minutes with Sam @ 3pm on Thursday."] };
+  const h = harness([(o) => Response.json(responseFixture(JSON.parse(o.body).model, at))]);
+  assert.equal((await h.run()).source, "openai");
+  for (const mention of ["Ask <@U123> to join.", "Tell @channel about it.", "See https://example.org."]) {
+    const m = harness([
+      (o) => Response.json(responseFixture(JSON.parse(o.body).model, { ...dmAnswer, next_steps: [mention] })),
+      (o) => Response.json(responseFixture(JSON.parse(o.body).model, { ...dmAnswer, next_steps: [mention] })),
+    ]);
+    assert.equal((await m.run()).source, "demo", mention);
+  }
+});

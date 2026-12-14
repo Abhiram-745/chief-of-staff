@@ -12,6 +12,16 @@ export const TEAM = "TFIXTURE";
 export const preview = "https://preview.example.test";
 export const edge = PROJECT + "/functions/v1/slack";
 export const user = "UMANAGER";
+export const advisory = {
+  headline: "Start with one specific review that waited",
+  points: [
+    "Pick one recent review that sat for more than a day and describe the wait and its effect on the release, without guessing why it happened.",
+    "Ask what changed in the review process before suggesting a fix, and reflect back what you hear so they know you listened.",
+    "Agree one small, visible change together, such as a daily review window, rather than a general promise to be faster.",
+  ],
+  wording: "What changed between the request and the review? I’d like to understand what got in the way.",
+  next_steps: ["Choose a review window and check back next week."],
+};
 export const examples = {
   prep: {
     topic: "Review the hand-off",
@@ -165,7 +175,7 @@ export async function pilotFixture(database, provider = {}) {
       prompts.push(p);
       if (provider.response) return provider.response(p);
       return Response.json(
-        responseFixture(p.model, examples[p.text.format.name.slice(8)]),
+        responseFixture(p.model, examples[p.text.format.name.slice(8)] || advisory),
       );
     }
     throw Error("Unexpected external request");
@@ -271,17 +281,12 @@ export async function pilotFixture(database, provider = {}) {
       event_id: id,
       event: evt,
     });
-  const dm = (text, id, actor = user) =>
-    event(
-      {
-        type: "message",
-        channel_type: "im",
-        channel: "DM123",
-        user: actor,
-        text,
-      },
-      id,
-    );
+  const dm = (text, id, actor = user) => {
+    const ts = "1700000000." + String(bot.messages.size + 1).padStart(6, "0");
+    const row = { type: "message", channel_type: "im", channel: "DM123", user: actor, text, ts };
+    bot.messages.set(ts, row);
+    return event(row, id);
+  };
   const offer = async (actor = user) => {
     await event({
       type: "app_home_opened",
@@ -304,7 +309,7 @@ export async function pilotFixture(database, provider = {}) {
       actions: [{ action_id: "agent_pair", value: code }],
     });
   const pair = async (actor = user) => {
-    await dm("hello", undefined, actor);
+    await dm("menu", undefined, actor);
     assert.match(JSON.stringify(calls.at(-1)), /Rehearse feedback/);
     assert.doesNotMatch(
       JSON.stringify(calls.at(-1)),
