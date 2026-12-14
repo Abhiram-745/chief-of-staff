@@ -90,7 +90,7 @@ export function CoachEntry({ coach, open }) {
   return (
     <div role="status" className="coachEntry">
       <button onClick={open} aria-label={message}>
-        {art(due ? "calendar" : "spark")}
+        {art(due ? "calendar" : "chat")}
         <span>
           <b>{message}</b>
           <small>{detail}</small>

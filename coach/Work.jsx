@@ -607,7 +607,7 @@ export function WorkReview({ work, item, technique, close }) {
         {item.change}. {advice.impact}
       </p>
       <div className="workAdvice">
-        {art("spark")}
+        {art("idea")}
         <span>
           {advice.method}
           {advice.credit && (
@@ -696,7 +696,7 @@ function ProjectCard({ item, project, show, technique }) {
       </p>
       <div className="actionLine">
         <div className="workAdvice">
-          {art("spark")}
+          {art("idea")}
           <span>
             {f.provider === "todoist" && <b>{question} </b>}
             {next}

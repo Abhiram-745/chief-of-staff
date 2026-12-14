@@ -33,7 +33,8 @@ import {
   RefreshCcw,
   Info,
 } from "lucide-react";
-import "@fontsource-variable/geist/index.css";
+// Geist and Geist Mono, self-hosted (SIL OFL 1.1, see fonts/OFL.txt).
+import "./fonts/fonts.css";
 import "./theme.css";
 import { Today, Hero, Composer, greeting, SlippingCard, SlipList, TeamCard, Shortcuts, useTheme } from "./Home.jsx";
 import { PageHead, PeoplePage, OneOnOnes, PrepBrief, NotesToFollowups, ConnectionsPage, SlackMark } from "./Pages.jsx";
@@ -166,7 +167,7 @@ const subtitles = {
   "Feedback studio": "Rehearse hard conversations with a realistic teammate, then get a debrief.",
   Playbook: "Short, proven techniques to practise before you need them.",
   Routines: "Choose what Performance OS prepares for you, and when.",
-  Connections: "Performance OS lives in Slack. Connect it to work where your team works.",
+  Connections: "Connect Slack to get prep, follow-ups and your digest in a private DM.",
 };
 function demoAvatar(id, size = 32, name) {
   return <Avatar name={name || "Alex Morgan"} size={size} />;
@@ -1114,7 +1115,7 @@ function App({
               evidence: "Sample evidence",
               profile: "Team member",
               brief: meeting?.finished ? "Conversation recap" : "1:1 brief",
-              prepbrief: "AI prep brief",
+              prepbrief: "Prep brief",
               task: task ? "Edit follow-up" : "New follow-up",
               new: "New 1:1",
               slack: "Slack sandbox",

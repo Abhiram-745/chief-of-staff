@@ -14,7 +14,6 @@
     "smoke:sample": "node scripts/sample-smoke.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "5.3.0",
     "@supabase/supabase-js": "^2.119.0",
     "lucide-react": "0.462.0",
     "react": "18.3.1",

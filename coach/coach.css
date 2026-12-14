@@ -1,28 +1,44 @@
 .coachEntry button {
   width: 100%;
+  min-height: 56px;
   text-align: left;
   justify-content: flex-start;
-  gap: 13px;
-  padding: 15px 19px;
-  margin-top: 18px;
-  border: 1px solid var(--line);
+  gap: 12px;
+  padding: 12px 16px;
+  margin-top: 16px;
+  border: 0;
   border-radius: 16px;
-  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition: background-color 160ms var(--ease);
 }
 .coachEntry button:hover {
-  background: var(--accent-softer);
+  background: var(--hover);
 }
 .coachEntry button > span {
   min-width: 0;
   flex: 1;
   overflow-wrap: anywhere;
 }
+.coachEntry b {
+  font-weight: 500;
+}
 .coachEntry small {
   font-weight: 400;
+  color: var(--muted);
 }
 .coachEntry button > svg:first-child {
-  width: 25px;
-  height: 25px;
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.coachEntry button > svg:last-child {
+  width: 16px;
+  height: 16px;
+  color: var(--faint);
 }
 .coach {
   font-size: 14px;

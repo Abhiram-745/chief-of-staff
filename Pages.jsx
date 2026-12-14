@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Check, ChevronRight, Copy, Lock, Plus, Search, Sparkles, X } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, Copy, FileText, Lock, Plus, Search, X } from "lucide-react";
 import { Avatar, Mascot, Pixel } from "./Pixel.jsx";
 
 export function PageHead({ title, sub, children, eyebrow }) {
@@ -75,8 +75,8 @@ export function PeoplePage({ people, meetings, openTasks, today, show, label, ti
                 )}
               </div>
               <div className="personActions">
-                <button className="outline small" onClick={() => show("prepbrief", p.id)}>
-                  <Sparkles />
+                <button className="ghost small" onClick={() => show("prepbrief", p.id)}>
+                  <FileText />
                   Prep brief
                 </button>
                 <button className="ghost small" onClick={() => show("new", p.id)}>
@@ -125,10 +125,10 @@ export function OneOnOnes({ future, past, meetings, people, prepare, show, label
               {kind === "future" && (
                 <button
                   className="miniAI"
-                  aria-label={"AI prep brief for " + people[m.person].name}
+                  aria-label={"Prep brief for " + people[m.person].name}
                   onClick={() => show("prepbrief", m.person)}
                 >
-                  <Pixel name="spark" />
+                  <FileText />
                   <span>Brief</span>
                 </button>
               )}
@@ -149,7 +149,7 @@ export function OneOnOnes({ future, past, meetings, people, prepare, show, label
   );
 }
 
-// ——— AI prep brief (modal body) ——————————————————————————————————————
+// ——— Prep brief (modal body) ——————————————————————————————————————
 export function PrepBrief({ ai, snapshot, person, today, meetings, prepare, show, inbox, revision }) {
   const brief = useMemo(() => ai.prepBrief(snapshot, person, today), [ai, snapshot, person, today]);
   const [model, setModel] = useState(null);
@@ -332,7 +332,6 @@ export function NotesToFollowups({ ai, snapshot, people, today, save, tasks, ope
             </select>
           </label>
           <button className="blue" disabled={!notes.trim()} onClick={extract}>
-            <Sparkles />
             Find follow-ups
           </button>
           <button className="ghost small" onClick={() => setNotes(example)}>
@@ -430,11 +429,14 @@ export function ConnectionsPage({ openSandbox, space }) {
   return (
     <div className="stack">
       <section className="card connectHero rise" style={{ "--i": 1 }}>
+        <div className="hero-sky" aria-hidden="true">
+          <span className="grain" />
+        </div>
         <div className="connectCopy">
-          <span className="chip" data-tone="blue">Lives in Slack</span>
+          <span className="hero-eyebrow">Slack</span>
           <h2>Bring Performance OS into Slack</h2>
           <p>
-            Prep, rehearsal, follow-ups and your weekly digest, privately in a DM and on App Home. Your team never sees
+            Prep, rehearsal, follow-ups and your weekly digest, in a private DM and on App Home. Your team never sees
             your coaching notes.
           </p>
           <div className="focusActions">
@@ -470,7 +472,7 @@ export function ConnectionsPage({ openSandbox, space }) {
         {[
           ["calendar", "Prep before every 1:1", "A private brief lands in your DM 30 minutes before, built from past notes and open commitments."],
           ["chat", "Rehearse in a DM", "Practise the opening line with a realistic reply before the real conversation."],
-          ["flag", "Follow-through on autopilot", "After the 1:1, confirm the action, owner and date. Reminders go only to you."],
+          ["flag", "Close the loop after each 1:1", "Confirm the action, owner and date. Reminders go only to you."],
         ].map(([icon, title, text], i) => (
           <div className="card mini rise" style={{ "--i": 2 + i }} key={title}>
             <Pixel name={icon} className="miniGlyph" />
@@ -482,7 +484,7 @@ export function ConnectionsPage({ openSandbox, space }) {
       <section className="card rise privacyCard" style={{ "--i": 5 }}>
         <Lock />
         <div>
-          <b>Private by design</b>
+          <b>Only what you approve</b>
           <p>
             Uses only the permissions you approve. No channel history, no workspace-wide reading, no messages to your team
             without your review. Each manager’s coaching data is private to them.

@@ -7,14 +7,14 @@ import {
   BookOpen,
   ListChecks,
   LockKeyhole,
-  Sparkles,
+  CalendarCheck,
 } from "lucide-react";
 import { plusDays } from "./routines.js";
 
 const definitions = {
   prep: {
     title: "Prepare 1:1s",
-    icon: Sparkles,
+    icon: CalendarCheck,
     short: "Draft a conversation opening in the 24 hours before each meeting.",
     input:
       "Upcoming 1:1s, the person’s latest update, agreed goal and open commitments due by the meeting.",
@@ -124,7 +124,7 @@ export function QuietInbox({ plan, show }) {
     <div className="quiet">
       {prep && (
         <button onClick={() => show("drafts")}>
-          <Sparkles />
+          <CalendarCheck />
           <span>
             <b>Review 1:1 prep</b>
             <small>{plan.drafts.length} upcoming · Next 24 hours</small>

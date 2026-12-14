@@ -2,12 +2,25 @@
 
 A full redesign of the web app (dashboard and main app), plus AI features that help managers and a refresh of the Slack Home tab. The visual direction takes its *feel* from the design reference (calm off-white canvas, one cobalt accent, heavy headlines, hairline cards, a deep-blue animated hero). All copy, the mascot ("Pip") and the pixel icons are our own. No reference assets or branding are used.
 
-Screenshots: `before/` is the old UI and `after/` is the new one, both from `/demo` at 1440 px and 390 px, in light and dark.
+Screenshots: `before/` is the old UI and `after/` is the first redesign, both from `/demo` at 1440 px and 390 px, in light and dark. The later restyle below is not pictured here.
+
+## Restyle: quieter, closer to the reference
+
+The first redesign read as too loud. The restyle keeps every page, route, test hook and behaviour and changes only the look:
+
+- **Tokens**: exact porcelain (light) and midnight (dark) values: white canvas on a cool `#f6f7f9` sidebar, ink `#11141b`, hairlines at 8% ink, one cobalt action colour (`#2546cb` / `#4268e7`), amber, green and red status inks, a 24px card radius on Home and 20px elsewhere, and one shared card shadow.
+- **Fonts**: Geist and Geist Mono variable, self-hosted from `fonts/` and bundled by Vite (SIL OFL 1.1, see `fonts/OFL.txt`). No external font requests.
+- **Type**: smaller and tighter: 36px page titles, 17px card titles, 13–14px body, monospace row numbers.
+- **Buttons**: three kinds only: solid cobalt, outline and ghost, all pill-shaped at 38px (32px small).
+- **Hero**: deep cobalt silk with film grain, drawn with CSS and SVG noise. The blurred orbs and glow are gone. The ask box is a white core in a frosted bezel, with glass suggestion chips.
+- **Cards and rows**: hairline cards, a 3px cobalt edge on the focus card, 56px list rows with hairline separators, segmented pill tabs, neutral grey initials avatars and dot-plus-text status chips.
+- **Removed**: sparkle icons and "AI" labels on buttons, gradient borders, the coloured Slack chip, the rotated Slack mock and its shadow, and marketing copy on Connections. The private-coach strip is now a quiet list row.
+- **Mobile**: focus-card buttons wrap as inline pills, Playbook techniques become compact rows and the Feedback studio chat sizes to its content.
 
 ## What changed
 
 ### Design system and shell
-- New `theme.css` replaces `style.css`, `dashboard.css` and `workspace.css`. It has tokens for light and dark (follows the system setting, with a manual toggle saved in `pos-theme` only when the user picks a theme), Geist, 16–24px hairline cards with soft shadows, pastel status chips, monospace row numbers and segmented progress bars.
+- New `theme.css` replaces `style.css`, `dashboard.css` and `workspace.css`. It has tokens for light and dark (follows the system setting, with a manual toggle saved in `pos-theme` only when the user picks a theme), Geist, hairline cards, status chips, monospace row numbers and segmented progress bars.
 - Grouped left sidebar (Manage / Coach / Workspace) with a rounded workspace pill and a popover that fades and scales in. The active item is a pale blue pill and every item has a pixel icon. Below 920px the sidebar becomes a drawer behind a dimmed backdrop. A closed drawer is hidden from focus.
 - Loading goes from a grey skeleton to "Loading your workspace…", then cards enter with a staggered blur, fade and rise. Reduced motion is respected.
 - Dialogs fade and scale in, and become bottom sheets on phones.
@@ -15,7 +28,7 @@ Screenshots: `before/` is the old UI and `after/` is the new one, both from `/de
 - Our own pixel icon set, the Pip mascot, initials avatars and an SVG favicon (`Pixel.jsx`). The old webp/jpg artwork is removed.
 
 ### Structure
-- **Home**: an animated hero (drifting blurred orbs, flowing light waves, grain) holds the glowing "Ask Performance OS anything" box with glassy suggestion chips. Below it: *Do this next* (primary card), follow-through this week (big stat and day ladder), upcoming 1:1s, *What's slipping*, *Next up*, your team, shortcut cards (pixel icon, key badge, round arrow) and recent activity.
+- **Home**: a cobalt hero (silk texture and grain) holds the "Ask Performance OS anything" box with glassy suggestion chips. Below it: *Do this next* (primary card), follow-through this week (big stat and day ladder), upcoming 1:1s, *What's slipping*, *Next up*, your team, shortcut cards (pixel icon, key badge, round arrow) and recent activity.
 - **People**: a searchable card grid with goal, latest update, status chips, a prep brief and 1:1 actions.
 - **1:1s**: Upcoming, Awaiting outcome and Completed, with one-click AI briefs.
 - **Feedback studio**: scenarios, a live role-play chat with a stage bar, a debrief and a tone check.

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Lock, RotateCcw, Sparkles, Wand2 } from "lucide-react";
+import { ArrowUp, Check, Info, Lock, RotateCcw, Wand2 } from "lucide-react";
 import { Avatar, Mascot, Pixel } from "./Pixel.jsx";
 import { scenarios, scenarioById } from "./ai.js";
 
@@ -82,7 +82,7 @@ function Rehearsal({ ai, scenario, reset }) {
               <p className="bubble">{m.text}</p>
               {m.hint && (
                 <p className="hint" data-tone={m.hint.tone}>
-                  <Sparkles />
+                  <Info />
                   {m.hint.tip}
                 </p>
               )}
@@ -322,7 +322,6 @@ export function Studio({ ai, initial }) {
         <section className="card rise" style={{ "--i": 2 }} aria-labelledby="studio-tone">
           <div className="cardHead">
             <h2 id="studio-tone">
-              <Pixel name="spark" />
               Tone check
             </h2>
           </div>

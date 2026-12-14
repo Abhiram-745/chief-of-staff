@@ -139,7 +139,7 @@ export function InboxNotice({ inbox, open }) {
   return (
     <div className="coachEntry" role="status">
       <button onClick={open}>
-        {art(first.kind === "brief" ? "spark" : "calendar")}
+        {art(first.kind === "brief" ? "notes" : "calendar")}
         <span>
           <b>{title}</b>
           <small>Review privately</small>

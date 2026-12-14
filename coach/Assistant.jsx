@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
 import { playbook } from "../supabase/functions/_shared/pilot.js";
 
 export function Techniques({ value, onChange }) {
@@ -134,7 +134,7 @@ export function Assistant({
   return (
     <fieldset className="coachFields pilotAssist" disabled={!!running}>
       <div className="coachByline">
-        <Sparkles />
+        <LockKeyhole />
         Private coaching
       </div>
       {!draft && (

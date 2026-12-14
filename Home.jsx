@@ -1,19 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowRight, ArrowUp, Check, ChevronRight, Plus, X } from "lucide-react";
+import { ArrowRight, ArrowUp, Check, ChevronRight, FileText, Plus, X } from "lucide-react";
 import { Avatar, Mascot, Pixel } from "./Pixel.jsx";
 import { plusDays } from "./routines.js";
 import { QuietInbox } from "./Routines.jsx";
 
-// Deep-blue animated hero. Orbs and light waves drift on the compositor and
-// stop for people who prefer reduced motion.
+// The sky hero: deep cobalt silk with soft light and film grain. The texture
+// drifts slowly on the compositor and stops for reduced motion.
 export function Hero({ label, children, eyebrow, actions }) {
   return (
     <section className="hero rise" aria-label={label} style={{ "--i": 0 }}>
       <div className="hero-sky" aria-hidden="true">
-        <span className="orb o1" />
-        <span className="orb o2" />
-        <span className="orb o3" />
-        <span className="orb o4" />
         <svg className="waves" viewBox="0 0 1200 400" preserveAspectRatio="none">
           <path d="M0 260 C 200 180, 340 340, 600 250 S 1000 150, 1200 230" />
           <path d="M0 300 C 240 230, 380 380, 640 290 S 1010 200, 1200 280" />
@@ -528,8 +524,7 @@ export function Today({
                   </span>
                 </button>
                 <button className="outline" onClick={() => show("prepbrief", next.person)}>
-                  <Pixel name="spark" />
-                  AI prep brief
+                  View brief
                 </button>
               </>
             ) : (
@@ -642,10 +637,10 @@ export function Today({
                 </button>
                 <button
                   className="miniAI"
-                  aria-label={"AI prep brief for " + people[m.person].name}
+                  aria-label={"Prep brief for " + people[m.person].name}
                   onClick={() => show("prepbrief", m.person)}
                 >
-                  <Pixel name="spark" />
+                  <FileText />
                   <span>Brief</span>
                 </button>
               </div>

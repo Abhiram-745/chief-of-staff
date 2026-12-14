@@ -187,7 +187,7 @@ dialog :is(button, a, summary):focus-visible {
   overflow: hidden;
 }
 .dayState.setupNudge {
-  background: linear-gradient(105deg, var(--accent-softer), var(--surface));
+  background: var(--accent-softer);
   padding-block: 22px;
 }
 .setupNudge svg.pythe-3d-icon {
