@@ -1,0 +1,171 @@
+/* Physical silhouettes are shared across the app. Compact controls keep their button's ink. */
+.art-icon, .control-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+  overflow: visible;
+}
+.art-icon image { pointer-events: none; }
+
+@media (forced-colors: active) {
+  .art-icon { forced-color-adjust: none; }
+}
+
+/* A single typed progress value drives semantic layers, from scroll or interaction.
+   Animate the inner group so loading spins, focus rings and hit areas stay untouched. */
+@property --icon-progress { syntax: '<number>'; inherits: true; initial-value: 1; }
+.art-icon { --icon-progress: 1; }
+.im-playback {
+  --burst: clamp(0, min(calc(var(--icon-progress) * 4), calc((1 - var(--icon-progress)) * 4)), 1);
+  --arrival: clamp(0, calc(var(--icon-progress) * 1.55), 1);
+  pointer-events: none;
+}
+.im-playback :is(g, image, path, circle, ellipse) { transform-box: view-box; transform-origin: 12px 12px; }
+.im-effect, .im-exhaust, .im-page-back { opacity: var(--burst); }
+.im-shield-check path, .im-trace { stroke-dasharray: 1; stroke-dashoffset: calc(1 - var(--icon-progress)); }
+.im-dart { transform: translate(calc((1 - var(--arrival)) * 13px), calc((var(--arrival) - 1) * 13px)); opacity: clamp(0, calc(var(--icon-progress) * 6), 1); }
+[data-motion="target"] .im-impact { opacity: clamp(0, min(calc((var(--icon-progress) - .58) * 10), calc((1 - var(--icon-progress)) * 6)), 1); }
+.im-impact { transform: scale(calc(.65 + var(--icon-progress) * .65)); }
+.im-exhaust { transform-origin: 8px 18px !important; transform: scale(calc(.6 + var(--burst) * .55)); }
+[data-motion="scan"] .im-object { transform: translate(calc(var(--burst) * -2px), 0) rotate(calc(var(--burst) * -10deg)); }
+[data-motion="people"] .im-object { transform: translateY(calc(var(--burst) * -2px)) scale(calc(1 + var(--burst) * .06)); }
+[data-motion="assemble"] .im-object { transform: rotate(calc(var(--burst) * -7deg)) scale(calc(1 + var(--burst) * .05)); }
+[data-motion="target"] .im-object { transform: translateY(calc(var(--burst) * -1.5px)) scale(calc(1 + var(--burst) * .07)); }
+[data-motion="route"] .im-object { transform: translateX(calc(var(--burst) * 2.5px)) rotate(calc(var(--burst) * 4deg)); }
+[data-motion="approve"] .im-object { transform: translateY(calc(var(--burst) * -1.5px)) rotate(calc(var(--burst) * -6deg)); }
+[data-motion="turn"] .im-object { transform: rotate(calc(var(--burst) * -16deg)); }
+[data-motion="draw"] .im-object { transform: translateY(calc(var(--burst) * -1.5px)) rotate(calc(var(--burst) * 6deg)); }
+[data-motion="connect"] .im-object { transform: rotate(calc(var(--burst) * 7deg)) scale(calc(1 + var(--burst) * .04)); }
+[data-motion="type"] .im-object { transform: translateY(calc(var(--burst) * -2px)); }
+[data-motion="chart"] .im-object { transform: scaleY(calc(1 + var(--burst) * .10)); transform-origin: 12px 18px !important; }
+[data-motion="chat"] .im-object { transform: translateY(calc(var(--burst) * -3px)); }
+[data-motion="signal"] .im-object { transform: rotate(calc(var(--burst) * -8deg)); }
+[data-motion="calendar"] .im-object { transform: translateY(calc(var(--burst) * -1.5px)) rotate(calc(var(--burst) * -6deg)); }
+[data-motion="glow"] .im-object { transform: rotate(calc(var(--burst) * 12deg)) scale(calc(1 + var(--burst) * .06)); }
+[data-motion="orbit"] .im-object { transform: rotate(calc(var(--burst) * 18deg)); }
+[data-motion="upload"] .im-object { transform: translateY(calc(var(--burst) * -4px)); }
+[data-motion="download"] .im-object { transform: translateY(calc(var(--burst) * 4px)); }
+[data-motion="filter"] .im-object { transform: translateY(calc(var(--burst) * -2px)); }
+[data-motion="steam"] .im-object { transform: translateY(calc(var(--burst) * -2px)); }
+[data-motion="home"] .im-object { transform: translateY(calc(var(--burst) * -1.5px)) rotate(calc(var(--burst) * -4deg)); }
+[data-motion="click"] .im-object { transform: scale(calc(1 + var(--burst) * .10)); }
+[data-motion="bin"] .im-object { transform: translateY(calc(var(--burst) * -1.5px)) rotate(calc(var(--burst) * -10deg)); }
+[data-motion="mail"] .im-object { transform: rotate(calc(var(--burst) * -5deg)); }
+[data-motion="launch"] .im-object { transform: translate(calc(var(--burst) * 3px), calc(var(--burst) * -5px)) rotate(calc(var(--burst) * 4deg)); }
+.im-page-back { transform: translate(calc(var(--burst) * 3px), calc(var(--burst) * -1.5px)) rotate(calc(var(--burst) * 16deg)); opacity: calc(var(--burst) * .65); }
+[data-motion="pages"] .im-object { transform: translate(calc(var(--burst) * -1.5px), 0) rotate(calc(var(--burst) * -7deg)); }
+.im-scan { transform: translateY(calc(var(--icon-progress) * 12px - 6px)); }
+.im-route-dot { transform: scale(var(--arrival)); }
+.im-connect-left { transform: translateX(calc((var(--icon-progress) - 1) * 5px)); }
+.im-connect-right { transform: translateX(calc((1 - var(--icon-progress)) * 5px)); }
+.im-typing { stroke-dashoffset: calc(1 - round(down, var(--icon-progress), .16)); }
+.im-caret { transform: translateX(calc(var(--icon-progress) * 3px - 3px)); }
+.im-bars { transform-origin: 12px 18px !important; transform: scaleY(var(--arrival)); }
+.im-dots circle:nth-child(1) { opacity: clamp(0, calc(var(--icon-progress) * 5), 1); }
+.im-dots circle:nth-child(2) { opacity: clamp(0, calc((var(--icon-progress) - .2) * 5), 1); }
+.im-dots circle:nth-child(3) { opacity: clamp(0, calc((var(--icon-progress) - .4) * 5), 1); }
+.im-wave-one { transform-origin: 18px 12px !important; transform: scale(calc(.4 + var(--icon-progress) * .8)); }
+.im-wave-two { transform-origin: 18px 12px !important; transform: scale(calc(.3 + var(--icon-progress))); opacity: var(--arrival); }
+.im-person-one { transform: translate(calc((1 - var(--icon-progress)) * -3px), calc(var(--burst) * -2px)); }
+.im-person-two { transform: translate(calc((1 - var(--icon-progress)) * 3px), calc(var(--burst) * -2px)); }
+.im-tool-gear { transform-origin: 18px 18px !important; transform: rotate(calc(var(--icon-progress) * 120deg)); }
+[data-motion="gear"] .im-object { transform: rotate(calc(var(--burst) * 35deg)); }
+.im-hand { transform: rotate(calc((var(--icon-progress) - 1) * 180deg)); }
+.im-date { transform-origin: 12px 9px !important; transform: scaleY(var(--arrival)); }
+.im-rays { transform: scale(calc(.7 + var(--icon-progress) * .5)) rotate(calc(var(--icon-progress) * 15deg)); }
+.im-orbit { stroke-dasharray: 42 20; stroke-dashoffset: calc((1 - var(--icon-progress)) * 62); }
+.im-bubbles { transform: translateY(calc(var(--icon-progress) * -6px + 3px)); }
+.im-transfer { transform: translateY(calc((var(--icon-progress) - 1) * 7px)); }
+[data-motion="download"] .im-transfer { transform: translateY(calc((1 - var(--icon-progress)) * 7px)); }
+.im-envelope { transform-origin: 12px 8px !important; transform: scaleY(calc(1 - var(--icon-progress) * .65)); }
+.im-filter { transform: translateY(calc((1 - var(--icon-progress)) * -4px)); }
+.im-steam { transform: translateY(calc(var(--icon-progress) * -5px)); }
+.im-window { opacity: var(--arrival); }
+.im-click { transform-origin: 10px 10px !important; transform: scale(calc(.3 + var(--icon-progress) * .8)); }
+.im-lid { transform-origin: 5px 6px !important; transform: rotate(calc(var(--burst) * -24deg)); }
+[data-motion="heart"] .im-object { transform: scale(calc(1 + var(--burst) * .10)); }
+[data-motion="balance"] .im-object { transform: rotate(calc(var(--burst) * 8deg)); }
+@keyframes art-icon-play { from { --icon-progress: 0; } to { --icon-progress: 1; } }
+/* Hover swaps the complete artwork image, then restores the exact normal image on exit. */
+.art-icon .im-base { opacity: 1; }
+.art-icon .im-hover { opacity: 0; }
+@media (hover: hover) {
+  :is(
+    .art-icon:hover,
+    :is(button, a, [role="button"], [role="menuitem"], [role="tab"]):hover .art-icon
+  ) .im-hover { opacity: 1; }
+  :is(
+    .art-icon:hover,
+    :is(button, a, [role="button"], [role="menuitem"], [role="tab"]):hover .art-icon
+  ) :is(.im-base, .im-dart, .im-shield-check) { opacity: 0; }
+  :is(
+    .art-icon:hover,
+    :is(button, a, [role="button"], [role="menuitem"], [role="tab"]):hover .art-icon
+  ) :is(.im-effect, .im-exhaust, .im-dart, .im-shield-check) { opacity: 0 !important; }
+}
+:is(
+  .art-icon:focus-visible,
+  :is(button, a, [role="button"], [role="menuitem"], [role="tab"]):focus-visible .art-icon
+) .im-hover { opacity: 1; }
+:is(
+  .art-icon:focus-visible,
+  :is(button, a, [role="button"], [role="menuitem"], [role="tab"]):focus-visible .art-icon
+) :is(.im-base, .im-dart, .im-shield-check) { opacity: 0; }
+:is(
+  .art-icon:focus-visible,
+  :is(button, a, [role="button"], [role="menuitem"], [role="tab"]):focus-visible .art-icon
+) :is(.im-effect, .im-exhaust, .im-dart, .im-shield-check) { opacity: 0 !important; }
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-low-power]) .art-icon :is(.im-base, .im-hover, .im-dart, .im-shield-check) {
+    transition: opacity 190ms cubic-bezier(.22, .61, .36, 1);
+  }
+}
+/* Working is explicit or belongs to the nearest busy action, never an entire busy chat.
+   All motion stops when the interaction/state ends; scroll artwork stays independently driven. */
+@media screen and (prefers-reduced-motion: no-preference) {
+  html:not([data-low-power]) :is(
+    .art-icon[data-working="true"]:not([data-scroll-motion]),
+    :is(button, [role="button"])[aria-busy="true"] .art-icon:not([data-scroll-motion])
+  ) > .im-playback { animation: art-icon-play 1800ms linear infinite; }
+
+  .art-icon[data-motion="gear"] { --icon-action: art-gear-turn 2400ms linear infinite; }
+  .art-icon[data-artwork="send"] { --icon-action: art-plane-flight 1800ms cubic-bezier(.4,0,.2,1) infinite; }
+  .art-icon[data-artwork="rocket"] { --icon-action: art-rocket-flight 1800ms ease-in-out infinite; }
+  html:not([data-low-power]) .art-icon:not([data-scroll-motion]) > .im-playback { --icon-active-action: none; }
+  html:not([data-low-power]) .art-icon:not([data-scroll-motion]) > .im-playback > .im-object {
+    animation: var(--icon-active-action, none);
+  }
+  html:not([data-low-power]) :is(
+    .art-icon[data-working="true"],
+    :is(button, [role="button"])[aria-busy="true"] .art-icon
+  ):not([data-scroll-motion]) > .im-playback { --icon-active-action: var(--icon-action, none); }
+}
+/* Every hover runs the icon's own action once. Touch devices keep the resting art; keyboard focus still gets the same cue. */
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  html:not([data-low-power]) :is(
+    .art-icon:hover,
+    :is(button, a, [role="button"], [role="menuitem"], [role="tab"]):hover .art-icon
+  ) > .im-playback { animation: art-icon-play 780ms cubic-bezier(.22, .61, .36, 1) both; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-low-power]) :is(
+    .art-icon:focus-visible,
+    :is(button, a, [role="button"], [role="menuitem"], [role="tab"]):focus-visible .art-icon
+  ) > .im-playback { animation: art-icon-play 780ms cubic-bezier(.22, .61, .36, 1) both; }
+}
+@keyframes art-gear-turn { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes art-plane-flight {
+  0%, 15%, 100% { transform: translate(0, 0) rotate(0); opacity: 1; }
+  30% { transform: translate(-2px, 2px) rotate(-8deg); opacity: 1; }
+  55% { transform: translate(20px, -20px) rotate(8deg); opacity: 0; }
+  56% { transform: translate(-12px, 12px) rotate(-8deg); opacity: 0; }
+  85% { transform: translate(0, 0) rotate(0); opacity: 1; }
+}
+@keyframes art-rocket-flight {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-1px, 1px); }
+  60% { transform: translate(5px, -7px); }
+}
+@media (prefers-reduced-motion: reduce) { .im-playback { --icon-progress: 1 !important; animation: none !important; } }
+html[data-low-power] .im-playback { --icon-progress: 1 !important; animation: none !important; }
+@media print { .im-playback { --icon-progress: 1 !important; animation: none !important; } }

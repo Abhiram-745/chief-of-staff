@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowRight, ArrowUp, Check, ChevronRight, FileText, Plus, X } from "lucide-react";
+import { ArrowRight, ArrowUp, Check, ChevronRight, FileText, Plus, X } from "./icons/lucide";
 import { Avatar, Mascot, Pixel } from "./Pixel.jsx";
 import { plusDays } from "./routines.js";
 import { QuietInbox } from "./Routines.jsx";
@@ -611,54 +611,7 @@ export function Today({
             <ArrowRight />
           </button>
         </Card>
-        <Card className="c7" i={3} aria-labelledby="home-oneonones">
-          <CardHead
-            icon="calendar"
-            id="home-oneonones"
-            title="Upcoming 1:1s"
-            sub={
-              soon.length
-                ? "Open a brief, or let Performance OS prepare one from your notes."
-                : "No 1:1s booked. Pick a time to check in."
-            }
-            link={<TextLink onClick={() => go("1:1s")} label="Open all 1:1s">1:1s</TextLink>}
-          />
-          <div className="numbered">
-            {soon.map((m, n) => (
-              <div className="numRow" key={m.id}>
-                <span className="mono">{String(n + 1).padStart(2, "0")}</span>
-                <Avatar name={people[m.person].name} size={30} />
-                <button className="numMain" onClick={() => prepare(m)}>
-                  <b>{people[m.person].name}</b>
-                  <small>
-                    {label(m.date)} · {time(m.start)} · {m.minutes} min
-                    {m.brief ? <span className="chip" data-tone="green">Opening drafted</span> : null}
-                  </small>
-                </button>
-                <button
-                  className="miniAI"
-                  aria-label={"Prep brief for " + people[m.person].name}
-                  onClick={() => show("prepbrief", m.person)}
-                >
-                  <FileText />
-                  <span>Brief</span>
-                </button>
-              </div>
-            ))}
-            {!soon.length && (
-              <button className="outline" onClick={() => (people.length ? show("new", 0) : show("add"))}>
-                <Plus /> Schedule a 1:1
-              </button>
-            )}
-          </div>
-          <button className="signal" onClick={() => go("Follow-ups", { notes: true })}>
-            <Pixel name="notes" />
-            Turn your last 1:1 notes into follow-ups
-            <ArrowRight />
-          </button>
-        </Card>
-        <SlippingCard digest={digest} show={show} go={go} i={4} />
-        <Card className="c7 nextUp" i={5} aria-labelledby="home-next">
+        <Card className="c7 nextUp" i={3} aria-labelledby="home-next">
           <CardHead
             icon="flag"
             id="home-next"
@@ -679,7 +632,7 @@ export function Today({
             <ArrowRight />
           </button>
         </Card>
-        <TeamCard people={people} openTasks={openTasks} show={show} label={label} i={6} />
+        <TeamCard people={people} openTasks={openTasks} show={show} label={label} i={4} />
       </div>
       <Shortcuts
         items={[
@@ -689,9 +642,15 @@ export function Today({
           ["W", "layers", "Weekly digest", "What’s slipping and what got done", digest.items.length ? digest.items.length + " to review" : null, () => show("digest"), "amber"],
         ]}
       />
-      {!!activity.length && (
-        <Card className="recent" i={10} aria-labelledby="home-recent">
+      <Card className="recent" i={10} aria-labelledby="home-recent">
           <CardHead icon="layers" id="home-recent" title="Recent activity" sub="Updates, completed follow-ups and 1:1 recaps, newest first." />
+          {!activity.length && (
+            <p className="recentHint">
+              <Pixel name="layers" />
+              When you save a 1:1 recap, complete a follow-up or log an update, it shows up here.
+            </p>
+          )}
+          {!!activity.length && (
           <div className="beats">
             {activity.map(({ date, who, title, open }, n) => (
               <button className="beat" onClick={open} key={n}>
@@ -704,8 +663,8 @@ export function Today({
               </button>
             ))}
           </div>
+          )}
         </Card>
-      )}
     </>
   );
 }

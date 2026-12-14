@@ -1,0 +1,43 @@
+/* The lucide names the app imports, drawn with the shared artwork and control icons.
+   Objects use matte 3D artwork; small controls (arrows, close, check) inherit currentColor. */
+import { createArtworkIcon, createControlIcon } from './ArtworkIcon';
+import { ChevronsUpDown as LineChevronsUpDown, PanelLeft as LinePanelLeft, SignOut } from './glyphs';
+
+export const AlertCircle = /*#__PURE__*/ createArtworkIcon('AlertCircle', 'warning', 24);
+export const ArrowLeft = /*#__PURE__*/ createControlIcon('ArrowLeft', 'arrowLeft', 24);
+export const ArrowRight = /*#__PURE__*/ createControlIcon('ArrowRight', 'arrowRight', 24);
+export const ArrowUp = /*#__PURE__*/ createControlIcon('ArrowUp', 'arrowUp', 24);
+export const ArrowUpRight = /*#__PURE__*/ createControlIcon('ArrowUpRight', 'arrowUpRight', 24);
+export const BellOff = /*#__PURE__*/ createArtworkIcon('BellOff', 'bell', 24);
+export const BookOpen = /*#__PURE__*/ createArtworkIcon('BookOpen', 'library', 24);
+export const CalendarCheck = /*#__PURE__*/ createArtworkIcon('CalendarCheck', 'calendar', 24);
+export const CalendarDays = /*#__PURE__*/ createArtworkIcon('CalendarDays', 'calendar', 24);
+export const Check = /*#__PURE__*/ createControlIcon('Check', 'check', 24);
+export const ChevronRight = /*#__PURE__*/ createControlIcon('ChevronRight', 'right', 24);
+export const ChevronsUpDown = LineChevronsUpDown;
+export const CircleCheck = /*#__PURE__*/ createArtworkIcon('CircleCheck', 'approval', 24);
+export const Clock3 = /*#__PURE__*/ createArtworkIcon('Clock3', 'clock', 24);
+export const Copy = /*#__PURE__*/ createArtworkIcon('Copy', 'copy', 24);
+export const FileText = /*#__PURE__*/ createArtworkIcon('FileText', 'document', 24);
+export const FolderOpen = /*#__PURE__*/ createArtworkIcon('FolderOpen', 'folder', 24);
+export const Info = /*#__PURE__*/ createArtworkIcon('Info', 'info', 24);
+export const KeyRound = /*#__PURE__*/ createArtworkIcon('KeyRound', 'lock', 24);
+export const ListChecks = /*#__PURE__*/ createArtworkIcon('ListChecks', 'task-detail', 24);
+export const Lock = /*#__PURE__*/ createArtworkIcon('Lock', 'lock', 24);
+export const LockKeyhole = /*#__PURE__*/ createArtworkIcon('LockKeyhole', 'lock', 24);
+export const LogOut = SignOut;
+export const Menu = /*#__PURE__*/ createControlIcon('Menu', 'menu', 24);
+export const MonitorOff = /*#__PURE__*/ createArtworkIcon('MonitorOff', 'computer', 24);
+export const Moon = /*#__PURE__*/ createArtworkIcon('Moon', 'moon', 24);
+export const PanelLeft = LinePanelLeft;
+export const Pencil = /*#__PURE__*/ createArtworkIcon('Pencil', 'edit', 24);
+export const Plus = /*#__PURE__*/ createControlIcon('Plus', 'plus', 24);
+export const RefreshCcw = /*#__PURE__*/ createArtworkIcon('RefreshCcw', 'weekly-review', 24);
+export const RefreshCw = /*#__PURE__*/ createArtworkIcon('RefreshCw', 'weekly-review', 24);
+export const RotateCcw = /*#__PURE__*/ createArtworkIcon('RotateCcw', 'weekly-review', 24);
+export const Search = /*#__PURE__*/ createArtworkIcon('Search', 'research', 24);
+export const ShieldCheck = /*#__PURE__*/ createArtworkIcon('ShieldCheck', 'approval', 24);
+export const Sun = /*#__PURE__*/ createArtworkIcon('Sun', 'sun', 24);
+export const Trash2 = /*#__PURE__*/ createArtworkIcon('Trash2', 'trash', 24);
+export const Wand2 = /*#__PURE__*/ createArtworkIcon('Wand2', 'idea', 24);
+export const X = /*#__PURE__*/ createControlIcon('X', 'close', 24);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { ShieldCheck, KeyRound, MonitorOff, LockKeyhole } from "lucide-react";
+import { ShieldCheck, KeyRound, MonitorOff, LockKeyhole } from "./icons/lucide";
 
 function Code({ client, id, onVerified }) {
   const [busy, setBusy] = useState(false);

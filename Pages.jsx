@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Check, ChevronRight, Copy, FileText, Lock, Plus, Search, X } from "lucide-react";
+import { ArrowRight, Check, ChevronRight, Copy, FileText, Lock, Plus, Search, X } from "./icons/lucide";
 import { Avatar, Mascot, Pixel } from "./Pixel.jsx";
 
 export function PageHead({ title, sub, children, eyebrow }) {

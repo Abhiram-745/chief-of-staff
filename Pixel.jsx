@@ -1,244 +1,43 @@
 import React from "react";
 
-// Performance OS pixel artwork. Every glyph is drawn here on a 12×12 grid so
-// the icon set is our own, scales crisply and follows the light/dark theme.
-// b = accent, l = light accent, d = deep accent, a = amber, w = white, k = ink
-const glyphs = {
-  home: [
-    "............",
-    ".....bb.....",
-    "....bbbb....",
-    "...bbbbbb...",
-    "..bbbbbbbb..",
-    ".bbbbbbbbbb.",
-    "..llllllll..",
-    "..llllllll..",
-    "..ll.aa.ll..",
-    "..ll.aa.ll..",
-    "..ll.aa.ll..",
-    "............",
-  ],
-  team: [
-    "............",
-    ".......ll...",
-    "..bb..llll..",
-    ".bbbb.llll..",
-    ".bbbb..ll...",
-    "..bb........",
-    "......llll..",
-    ".bbbb.lllll.",
-    "bbbbbblllll.",
-    "bbbbbblllll.",
-    "bbbbbb......",
-    "............",
-  ],
-  calendar: [
-    "..a.....a...",
-    ".bbbbbbbbbb.",
-    ".bbbbbbbbbb.",
-    ".llllllllll.",
-    ".lbblbblbbl.",
-    ".lbblbblbbl.",
-    ".llllllllll.",
-    ".lbblaalbbl.",
-    ".lbblaalbbl.",
-    ".llllllllll.",
-    "............",
-    "............",
-  ],
-  chat: [
-    "............",
-    ".bbbbbbb....",
-    ".bbbbbbb....",
-    ".bwbwbwb....",
-    ".bbbbbbb....",
-    ".bb..aaaaaa.",
-    ".b...aaaaaa.",
-    ".....awawaa.",
-    ".....aaaaaa.",
-    "........aa..",
-    ".........a..",
-    "............",
-  ],
-  flag: [
-    "............",
-    ".dbbbbbb....",
-    ".dbbbbbbbb..",
-    ".dbbwbbbbb..",
-    ".dbbbbbbbb..",
-    ".dbbbbbb....",
-    ".d..........",
-    ".d..........",
-    ".d..........",
-    ".d..........",
-    "aaa.........",
-    "............",
-  ],
-  library: [
-    "............",
-    ".bb.ll......",
-    ".bb.ll..aa..",
-    ".ww.ww..aa..",
-    ".bb.ll.aa...",
-    ".bb.ll.aa...",
-    ".bb.llaa....",
-    ".bb.llaa....",
-    ".ww.wwww....",
-    ".bb.llaa....",
-    "dddddddddd..",
-    "............",
-  ],
-  connections: [
-    "............",
-    "...b..b.....",
-    "...b..b.....",
-    "..bbbbbb....",
-    "..bbbbbb....",
-    "..bblbbb....",
-    "...bbbb.....",
-    "....bb......",
-    "....aa......",
-    ".....aaa....",
-    ".......aaa..",
-    "............",
-  ],
-  settings: [
-    ".....bb.....",
-    "..b.bbbb.b..",
-    ".bbbbbbbbbb.",
-    "..bbbllbbb..",
-    ".bbbl..lbbb.",
-    "bbbl....lbbb",
-    "bbbl....lbbb",
-    ".bbbl..lbbb.",
-    "..bbbllbbb..",
-    ".bbbbbbbbbb.",
-    "..b.bbbb.b..",
-    ".....bb.....",
-  ],
-  spark: [
-    "....b.......",
-    "....b.......",
-    "...bbb......",
-    "..bbbbb.....",
-    "bbbbwbbbb...",
-    "..bbbbb.....",
-    "...bbb...a..",
-    "....b...aaa.",
-    "....b....a..",
-    "............",
-    "............",
-    "............",
-  ],
-  approval: [
-    "....bbbb....",
-    "..bbbbbbbb..",
-    ".bbbbbbbbbb.",
-    ".bbbbbbbbbb.",
-    ".bbbbbbbbwb.",
-    ".bwbbbbbwbb.",
-    ".bbwbbbwbbb.",
-    "..bbwbwbbb..",
-    "..bbbwbbbb..",
-    "...bbbbbb...",
-    "....bbbb....",
-    ".....bb.....",
-  ],
-  layers: [
-    "............",
-    ".........aa.",
-    ".........aa.",
-    "......ll.aa.",
-    "......ll.aa.",
-    "...bb.ll.aa.",
-    "...bb.ll.aa.",
-    "bb.bb.ll.aa.",
-    "bb.bb.ll.aa.",
-    "bb.bb.ll.aa.",
-    "dddddddddddd",
-    "............",
-  ],
-  grid: [
-    "............",
-    ".bbbb.llll..",
-    ".bbbb.llll..",
-    ".bbbb.llll..",
-    ".bbbb.llll..",
-    "............",
-    ".llll.aaaa..",
-    ".llll.aaaa..",
-    ".llll.aaaa..",
-    ".llll.aaaa..",
-    "............",
-    "............",
-  ],
-  idea: [
-    "....aaaa....",
-    "...aaaaaa...",
-    "..aaawaaaa..",
-    "..aawaaaaa..",
-    "..aaaaaaaa..",
-    "...aaaaaa...",
-    "....aaaa....",
-    "....bbbb....",
-    "....llll....",
-    "....bbbb....",
-    ".....bb.....",
-    "............",
-  ],
-  bell: [
-    ".....aa.....",
-    "....bbbb....",
-    "...bbbbbb...",
-    "...bbbwbb...",
-    "...bbbbbb...",
-    "...bbbbbb...",
-    "..bbbbbbbb..",
-    ".bbbbbbbbbb.",
-    ".llllllllll.",
-    ".....aa.....",
-    "............",
-    "............",
-  ],
-  invite: [
-    "............",
-    "...bbb......",
-    "..bbbbb.....",
-    "..bbbbb..a..",
-    "...bbb...a..",
-    ".......aaaaa",
-    "..lllll..a..",
-    ".lllllll.a..",
-    ".lllllll....",
-    ".lllllll....",
-    "............",
-    "............",
-  ],
-  notes: [
-    "............",
-    ".llllllll...",
-    ".lbbbbbbl...",
-    ".llllllll...",
-    ".lbbbbbll...",
-    ".llllllll.a.",
-    ".lbbbbll.aa.",
-    ".lllllll.aa.",
-    ".lbbbll.aa..",
-    ".llllll.a...",
-    ".........k..",
-    "............",
-  ],
-};
-const glyphNames = {
+import { AnimatedArtwork } from "./icons/ArtworkIcon";
+
+// Object icons: the shared matte 3D artwork (icons/art). Older call sites use
+// these short names, so they map onto the artwork family here.
+const artworkFor = {
+  home: "home",
+  team: "team",
   people: "team",
+  calendar: "calendar",
   oneonones: "calendar",
-  studio: "chat",
+  flag: "flag",
   followups: "flag",
+  chat: "chat",
+  studio: "chat",
+  library: "library",
   playbook: "library",
+  routines: "clock",
+  grid: "grid",
+  connections: "connections",
   plug: "connections",
+  settings: "settings",
+  approval: "approval",
   shield: "approval",
-  chart: "layers",
+  layers: "layers",
+  chart: "chart",
+  idea: "idea",
+  bell: "bell",
+  invite: "customer",
+  notes: "document",
+  document: "document",
+  lock: "lock",
+  clock: "clock",
 };
+export function Pixel({ name, size, className = "" }) {
+  const artwork = artworkFor[name] || name;
+  return <AnimatedArtwork artwork={artwork} size={size || 20} className={className} />;
+}
+
 const fills = {
   b: "var(--px-b)",
   l: "var(--px-l)",
@@ -247,46 +46,6 @@ const fills = {
   w: "var(--px-w)",
   k: "var(--px-k)",
 };
-function cells(rows) {
-  const out = [];
-  rows.forEach((row, y) => {
-    let x = 0;
-    while (x < 12) {
-      const c = row[x];
-      if (!fills[c]) {
-        x++;
-        continue;
-      }
-      let w = 1;
-      while (x + w < 12 && row[x + w] === c) w++;
-      out.push(
-        <rect key={x + "-" + y} x={x} y={y} width={w} height={1} fill={fills[c]} />,
-      );
-      x += w;
-    }
-  });
-  return out;
-}
-const cache = {};
-export function Pixel({ name, size, className = "" }) {
-  const key = glyphNames[name] || name;
-  const rows = glyphs[key] || glyphs.spark;
-  cache[key] ||= cells(rows);
-  return (
-    <svg
-      className={"px " + className}
-      viewBox="0 0 12 12"
-      width={size}
-      height={size}
-      shapeRendering="crispEdges"
-      aria-hidden="true"
-      focusable="false"
-      data-glyph={key}
-    >
-      {cache[key]}
-    </svg>
-  );
-}
 
 // Pip, the Performance OS helper. A small blue pixel creature with an amber
 // antenna that appears wherever the assistant is speaking.

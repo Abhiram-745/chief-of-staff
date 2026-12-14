@@ -32,9 +32,10 @@ import {
   Lock,
   RefreshCcw,
   Info,
-} from "lucide-react";
+} from "./icons/lucide";
 // Geist and Geist Mono, self-hosted (SIL OFL 1.1, see fonts/OFL.txt).
 import "./fonts/fonts.css";
+import "./icons/icons.css";
 import "./theme.css";
 import { Today, Hero, Composer, greeting, SlippingCard, SlipList, TeamCard, Shortcuts, useTheme } from "./Home.jsx";
 import { PageHead, PeoplePage, OneOnOnes, PrepBrief, NotesToFollowups, ConnectionsPage, SlackMark } from "./Pages.jsx";
@@ -158,7 +159,7 @@ const key = "chief-demo-v1";
 const nav = [
   ["Manage", [["Home", "home"], ["People", "team"], ["1:1s", "calendar"], ["Follow-ups", "flag"]]],
   ["Coach", [["Feedback studio", "chat"], ["Playbook", "library"]]],
-  ["Workspace", [["Routines", "grid"], ["Connections", "connections"]]],
+  ["Workspace", [["Routines", "routines"], ["Connections", "connections"]]],
 ];
 const subtitles = {
   People: "Goals, updates and open commitments for everyone you manage.",

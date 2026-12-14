@@ -14,8 +14,11 @@ The first redesign read as too loud. The restyle keeps every page, route, test h
 - **Buttons**: three kinds only: solid cobalt, outline and ghost, all pill-shaped at 38px (32px small).
 - **Hero**: deep cobalt silk with film grain, drawn with CSS and SVG noise. The blurred orbs and glow are gone. The ask box is a white core in a frosted bezel, with glass suggestion chips.
 - **Cards and rows**: hairline cards, a 3px cobalt edge on the focus card, 56px list rows with hairline separators, segmented pill tabs, neutral grey initials avatars and dot-plus-text status chips.
+- **Icons**: the shared matte 3D object artwork (`icons/art`, with hover poses in `icons/hover`), bundled by Vite and drawn through `icons/ArtworkIcon.tsx`. Small controls (arrows, close, check, plus) are stroke icons that inherit the text colour. `icons/lucide.tsx` maps every icon name the app uses onto this set, so there is no lucide dependency. Icons play a short motion on hover or focus and stay still with reduced motion.
+- **Home**: hero, then *Do this next* with follow-through, then *Next up* with your team, then four shortcut cards and recent activity (with an empty state). Upcoming 1:1s and the slipping digest stay one click away from the focus card, the shortcuts and the ask box.
+- **Dark mode**: every dark override also applies when dark comes from the system setting.
 - **Removed**: sparkle icons and "AI" labels on buttons, gradient borders, the coloured Slack chip, the rotated Slack mock and its shadow, and marketing copy on Connections. The private-coach strip is now a quiet list row.
-- **Mobile**: focus-card buttons wrap as inline pills, Playbook techniques become compact rows and the Feedback studio chat sizes to its content.
+- **Mobile**: focus-card buttons stack full width, Playbook techniques become compact rows and the Feedback studio chat sizes to its content.
 
 ## What changed
 

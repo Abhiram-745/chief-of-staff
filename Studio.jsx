@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, Check, Info, Lock, RotateCcw, Wand2 } from "lucide-react";
+import { ArrowUp, Check, Info, Lock, RotateCcw, Wand2 } from "./icons/lucide";
 import { Avatar, Mascot, Pixel } from "./Pixel.jsx";
 import { scenarios, scenarioById } from "./ai.js";
 

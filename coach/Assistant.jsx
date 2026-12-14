@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { LockKeyhole } from "lucide-react";
+import { LockKeyhole } from "../icons/lucide";
 import { playbook } from "../supabase/functions/_shared/pilot.js";
 
 export function Techniques({ value, onChange }) {

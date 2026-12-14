@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { RotateCcw, ArrowLeft, FolderOpen } from "lucide-react";
+import { RotateCcw, ArrowLeft, FolderOpen } from "../icons/lucide";
 import { ManagerToday, WorkReview, TaskEvidence } from "./Work.jsx";
 import { scenarios, sampleProject, reviewSample } from "./sampleTasks.js";
 

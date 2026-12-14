@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { ArrowRight, LockKeyhole, Check } from "lucide-react";
+import { ArrowRight, LockKeyhole, Check } from "../icons/lucide";
 import { art } from "../Artwork.jsx";
 import { demoScope, exampleNotes, localMinute, propose } from "./loop.js";
 import { rehearse } from "./rehearsal.js";

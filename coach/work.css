@@ -190,7 +190,7 @@ dialog :is(button, a, summary):focus-visible {
   background: var(--accent-softer);
   padding-block: 22px;
 }
-.setupNudge svg.pythe-3d-icon {
+.setupNudge .art-icon {
   width: 30px;
   height: 30px;
 }

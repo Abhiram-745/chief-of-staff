@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { scripted } from "./scripted.js";
 import { art } from "../Artwork.jsx";
-import { ArrowRight, LockKeyhole } from "lucide-react";
+import { ArrowRight, LockKeyhole } from "../icons/lucide";
 import { playbook } from "../supabase/functions/_shared/pilot.js";
 import { Assistant } from "./Assistant.jsx";
 import { Preferences, browserZone, wallTime } from "./Preferences.jsx";

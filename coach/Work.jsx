@@ -14,7 +14,7 @@ import {
   CalendarDays,
   RefreshCw,
   X,
-} from "lucide-react";
+} from "../icons/lucide";
 import {
   attention,
   sourceLink,

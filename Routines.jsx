@@ -8,7 +8,7 @@ import {
   ListChecks,
   LockKeyhole,
   CalendarCheck,
-} from "lucide-react";
+} from "./icons/lucide";
 import { plusDays } from "./routines.js";
 
 const definitions = {
