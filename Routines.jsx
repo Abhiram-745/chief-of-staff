@@ -4,12 +4,15 @@ import {
   ArrowRight,
   Check,
   ChevronRight,
-  BookOpen,
   ListChecks,
   LockKeyhole,
   CalendarCheck,
 } from "./icons/lucide";
 import { plusDays } from "./routines.js";
+import { Pixel } from "./Pixel.jsx";
+
+// One object per technique, from the shared 3D artwork set.
+const techniqueArt = { blocker: "tools", feedback: "quote", delegation: "task-detail" };
 
 const definitions = {
   prep: {
@@ -263,7 +266,7 @@ export function Playbook({ data, save, future, prepare, go }) {
                 }
               }}
             >
-              {done.includes(key) ? <Check /> : <BookOpen />}
+              {done.includes(key) ? <Check /> : <Pixel name={techniqueArt[key] || "library"} />}
               {name}
             </button>
           ))}

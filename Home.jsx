@@ -4,19 +4,11 @@ import { Avatar, Mascot, Pixel } from "./Pixel.jsx";
 import { plusDays } from "./routines.js";
 import { QuietInbox } from "./Routines.jsx";
 
-// The sky hero: deep cobalt silk with soft light and film grain. The texture
-// drifts slowly on the compositor and stops for reduced motion.
+// The welcome panel: a light card with the greeting and the ask box, the way
+// the reference home opens. Colour is kept for actions, not the surface.
 export function Hero({ label, children, eyebrow, actions }) {
   return (
     <section className="hero rise" aria-label={label} style={{ "--i": 0 }}>
-      <div className="hero-sky" aria-hidden="true">
-        <svg className="waves" viewBox="0 0 1200 400" preserveAspectRatio="none">
-          <path d="M0 260 C 200 180, 340 340, 600 250 S 1000 150, 1200 230" />
-          <path d="M0 300 C 240 230, 380 380, 640 290 S 1010 200, 1200 280" />
-          <path d="M0 210 C 180 150, 360 290, 620 200 S 980 110, 1200 180" />
-        </svg>
-        <span className="grain" />
-      </div>
       <div className="hero-top">
         <span className="hero-eyebrow">{eyebrow}</span>
         {actions}
@@ -464,6 +456,14 @@ export function Today({
     .slice(0, 6);
   return (
     <>
+      <Shortcuts
+        items={[
+          ["P", "calendar", "Prep a 1:1", next ? "Brief for " + person.name.split(" ")[0] + " from past notes" : "Brief from your past notes", soon.length ? soon.length + " upcoming" : null, () => (next ? show("prepbrief", next.person) : show("new", 0)), "blue"],
+          ["F", "chat", "Feedback studio", "Rehearse a hard conversation with a realistic teammate", "4 scenarios", () => go("Feedback studio"), "amber"],
+          ["N", "notes", "Notes to follow-ups", "Paste 1:1 notes, get owners and dates", openTasks.length + " open", () => go("Follow-ups", { notes: true }), "green"],
+          ["W", "layers", "Weekly digest", "What’s slipping and what got done", digest.items.length ? digest.items.length + " to review" : null, () => show("digest"), "amber"],
+        ]}
+      />
       {coachEntry}
       <QuietInbox plan={plan} show={show} />
       <div className="grid">
@@ -634,14 +634,6 @@ export function Today({
         </Card>
         <TeamCard people={people} openTasks={openTasks} show={show} label={label} i={4} />
       </div>
-      <Shortcuts
-        items={[
-          ["P", "calendar", "Prep a 1:1", next ? "Brief for " + person.name.split(" ")[0] + " from past notes" : "Brief from your past notes", soon.length ? soon.length + " upcoming" : null, () => (next ? show("prepbrief", next.person) : show("new", 0)), "blue"],
-          ["F", "chat", "Feedback studio", "Rehearse a hard conversation with a realistic teammate", "4 scenarios", () => go("Feedback studio"), "amber"],
-          ["N", "notes", "Notes to follow-ups", "Paste 1:1 notes, get owners and dates", openTasks.length + " open", () => go("Follow-ups", { notes: true }), "green"],
-          ["W", "layers", "Weekly digest", "What’s slipping and what got done", digest.items.length ? digest.items.length + " to review" : null, () => show("digest"), "amber"],
-        ]}
-      />
       <Card className="recent" i={10} aria-labelledby="home-recent">
           <CardHead icon="layers" id="home-recent" title="Recent activity" sub="Updates, completed follow-ups and 1:1 recaps, newest first." />
           {!activity.length && (

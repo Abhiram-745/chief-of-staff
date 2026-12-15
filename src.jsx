@@ -943,6 +943,7 @@ function App({
                 </Hero>
                 {space ? (
                   <>
+                    <Shortcuts items={homeShortcuts} />
                     <ManagerToday
                       embedded
                       {...{
@@ -971,7 +972,6 @@ function App({
                       <SlippingCard digest={digest} show={show} go={go} i={4} />
                       <TeamCard people={people} openTasks={openTasks} show={show} label={label} i={5} />
                     </div>
-                    <Shortcuts items={homeShortcuts} />
                   </>
                 ) : (
                   <Today
